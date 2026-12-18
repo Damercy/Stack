@@ -30,7 +30,7 @@ class BalanceAudioLoopTest {
                 val deadline=android.os.SystemClock.uptimeMillis()+10_000
                 while(position()==0 && android.os.SystemClock.uptimeMillis()<deadline)android.os.SystemClock.sleep(50)
                 assertTrue("Groove $track must start",position()>0)
-                android.os.SystemClock.sleep(21_000) // Beyond the longest 20-second buffer.
+                android.os.SystemClock.sleep(41_000) // Beyond the longest 40-second buffer.
                 val before=position();android.os.SystemClock.sleep(250)
                 assertNotEquals("Groove $track ended at its first loop",before,position())
                 main{audio!!.update(track,.2f,false)}

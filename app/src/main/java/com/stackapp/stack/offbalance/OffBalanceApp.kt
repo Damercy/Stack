@@ -10,6 +10,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicTextField
@@ -48,7 +51,9 @@ private enum class Screen { HOME, PLAY, ONBOARDING, ACCOUNT, DIFFICULTY, TRIALS,
     val store=remember{demoSession?.pack ?: StylePackFactory.create(context)}
     val pack by store.state.collectAsState()
     var skin by remember{mutableStateOf(prefs.skin)}
-    val palette=if(pack.owned)skin.palette else BalanceSkin.GOLD.palette
+    var trying by remember { mutableStateOf<BalanceSkin?>(null) }
+    val activeSkin = trying ?: if(pack.owned) skin else BalanceSkin.GOLD
+    val palette=activeSkin.palette
     val Sun=palette.background;val Cobalt=palette.primary;val Vermilion=palette.accent;val Ink=palette.ink;val Cream=palette.paper
     SideEffect{
         (context as? android.app.Activity)?.window?.let { window ->
@@ -56,8 +61,6 @@ private enum class Screen { HOME, PLAY, ONBOARDING, ACCOUNT, DIFFICULTY, TRIALS,
                 isAppearanceLightStatusBars=palette.background!=BalanceSkin.NIGHT.palette.background
                 isAppearanceLightNavigationBars=isAppearanceLightStatusBars
             }
-            @Suppress("DEPRECATION")
-            window.navigationBarColor=android.graphics.Color.argb(255,(Sun.red*255).toInt(),(Sun.green*255).toInt(),(Sun.blue*255).toInt())
         }
     }
     val tilt=remember { BalanceTilt(context) }
@@ -80,19 +83,19 @@ private enum class Screen { HOME, PLAY, ONBOARDING, ACCOUNT, DIFFICULTY, TRIALS,
     var leaders by remember{mutableStateOf(emptyList<Competitor>())}
     var leadersLoading by remember{mutableStateOf(false)}
     var leadersError by remember{mutableStateOf("")}
+    var boardMode by remember { mutableStateOf(prefs.difficulty) }
     var leaderboardDay by remember{mutableStateOf(competitionDay())}
     var searchError by remember{mutableStateOf("")}
     var refresh by remember{mutableIntStateOf(0)}
     var profileBusy by remember{mutableStateOf(false)}
     var confirmDelete by remember{mutableStateOf(false)}
     var difficulty by remember { mutableStateOf(prefs.difficulty) }
-    var tutorial by remember { mutableStateOf(false) }
     var onboardingStep by remember { mutableIntStateOf(prefs.onboardingStep) }
     var onboardingPlaying by remember { mutableStateOf(false) }
-    var onboardingReplay by remember { mutableStateOf(false) }
+    var onboardingReplay by rememberSaveable { mutableStateOf(false) }
     var trial by remember { mutableIntStateOf(-1) }
     var trialSelected by remember { mutableIntStateOf(prefs.trialsComplete.coerceAtMost(3)) }
-    var paused by rememberSaveable { mutableStateOf(false) }
+    var paused by remember { mutableStateOf(false) }
     var music by remember { mutableFloatStateOf(prefs.music) }
     var effects by remember { mutableFloatStateOf(prefs.effects) }
     var sensitivity by remember { mutableFloatStateOf(prefs.sensitivity) }
@@ -109,14 +112,37 @@ private enum class Screen { HOME, PLAY, ONBOARDING, ACCOUNT, DIFFICULTY, TRIALS,
     var started by remember { mutableStateOf(false) }
     var down by remember { mutableStateOf(false) }
     var won by remember { mutableStateOf(false) }
-    val navigation=remember { mutableStateListOf(if(!prefs.introduced)Screen.ONBOARDING else Screen.HOME) }
+    val navigation=remember {
+        mutableStateListOf(Screen.HOME).apply {
+            when {
+                onboardingReplay -> { add(Screen.SETTINGS);add(Screen.ONBOARDING) }
+                !prefs.introduced -> add(if(demoSession==null)Screen.PLAY else Screen.ONBOARDING)
+            }
+        }
+    }
+    val session = remember { RunSession() }
+    var previewSkin by remember { mutableStateOf<BalanceSkin?>(null) }
+    var previewTrack by remember { mutableIntStateOf(3) }
     val current=navigation.last()
     LaunchedEffect(current,foreground,preview,track,pack.owned){
         if(current==Screen.MUSIC && foreground && preview && track>=3 && !pack.owned){delay(15_000);preview=false}
-        if(current!=Screen.MUSIC && !pack.owned && track>=3){preview=false;track=prefs.track.coerceIn(0,2)}
+        if(current!=Screen.MUSIC && current!=Screen.STYLE && !pack.owned && track>=3){preview=false;track=prefs.track.coerceIn(0,2)}
     }
-    var game by remember { mutableStateOf(BalancePhysicsFactory.create(difficulty,tutorial,trial,if(config.freePasses)config.freePassChance else 0)) }
-    val frozen=remember { mutableStateOf(game.snapshot()) }
+    LaunchedEffect(current,previewTrack,preview){
+        if(current==Screen.STYLE && preview){delay(15000);preview=false}
+    }
+    var game by remember { mutableStateOf(BalancePhysicsFactory.create(difficulty,false,trial,0)) }
+    val frozen=remember { mutableStateOf(game.snapshot().copy(previousBest=prefs.best(difficulty))) }
+    LaunchedEffect(game,current){
+        if(current==Screen.HOME)analytics.event("home_viewed",difficulty)
+        if(current==Screen.PLAY && !started && !down && !won && !paused){
+            analytics.event("board_ready",difficulty)
+        }
+    }
+    LaunchedEffect(current,pack,config.payments,config.verificationReady){
+        if(current==Screen.STYLE && config.payments && config.verificationReady && !pack.owned && !pack.pending && !pack.busy && pack.ready && pack.price.isNotBlank())
+            analytics.event("store_ready",difficulty)
+    }
     var runConfig by remember{mutableStateOf(config)}
     var runBest by remember{mutableIntStateOf(prefs.best(difficulty))}
     var runEnded by remember{mutableStateOf(false)}
@@ -125,7 +151,7 @@ private enum class Screen { HOME, PLAY, ONBOARDING, ACCOUNT, DIFFICULTY, TRIALS,
     var rewardId by remember{mutableIntStateOf(0)}
     var recoveryShown by remember{mutableStateOf(false)}
     var passesLogged by remember{mutableIntStateOf(0)}
-    var offerShown by remember{mutableStateOf(false)}
+
     var homeOffer by remember{mutableStateOf(false)}
     LaunchedEffect(current,foreground,pack.owned,pack.ready,config){
         if(current!=Screen.HOME){homeOffer=false;return@LaunchedEffect}
@@ -134,30 +160,18 @@ private enum class Screen { HOME, PLAY, ONBOARDING, ACCOUNT, DIFFICULTY, TRIALS,
             homeOffer=true;prefs.offerShownAt=System.currentTimeMillis();analytics.event("style_home_offer_shown",difficulty)
         }
     }
-    val showOffer=(down || won) && offerShown && config.payments && config.verificationReady && pack.ready && !pack.owned
     LaunchedEffect(config.googleSignIn){account.configure(config.googleSignIn)}
-    LaunchedEffect(current,foreground,accountState.configured,accountState.signedIn){
-        if(current==Screen.ONBOARDING && foreground && !prefs.introduced && !prefs.googlePromptAttempted && accountState.configured && !accountState.signedIn && !accountState.busy){
-            val activity=context as? android.app.Activity ?: return@LaunchedEffect
-            prefs.googlePromptAttempted=true
-            // Credential UI pauses this Activity; its result must survive that boundary.
-            scope.launch{account.promptSignIn(activity)}
-        }
-    }
     LaunchedEffect(accountState.revision,accountState.signedIn){
         if(accountState.revision>0){own=null;displayName="";saveName("");socialError="";refresh++}
         if(accountState.signedIn)refresh++
     }
-    LaunchedEffect(current,down,won,foreground,reward,showOffer,config.reviews,config.reviewMinRuns,config.reviewAgeHours){
-        if(!foreground || reward!=null || showOffer || !prefs.introduced)return@LaunchedEffect
+    LaunchedEffect(current,down,won,foreground,reward,homeOffer,config.reviews,config.reviewMinRuns,config.reviewAgeHours){
+        if(!foreground || reward!=null || homeOffer || !prefs.introduced || current!=Screen.HOME)return@LaunchedEffect
         val activity=context as? android.app.Activity ?: return@LaunchedEffect
-        val result=current==Screen.PLAY && (down || won)
-        if(!result && current!=Screen.HOME)return@LaunchedEffect
-        if(result && down)while(!game.collapseFinished){delay(100)}
-        delay(if(result)800 else 1_500)
+        delay(1500)
         scope.launch {
             review.consider(activity,config,ReviewMoment(newBest,score,prefs.trialsComplete,current==Screen.HOME)){
-                foreground && navigation.last()==current && reward==null && !showOffer && (current!=Screen.PLAY || down || won)
+                foreground && navigation.last()==current && reward==null && !homeOffer
             }
         }
     }
@@ -191,13 +205,13 @@ private enum class Screen { HOME, PLAY, ONBOARDING, ACCOUNT, DIFFICULTY, TRIALS,
     LaunchedEffect(current,foreground){
         if(current==Screen.TODAY && foreground)while(isActive){leaderboardDay=competitionDay();delay(30_000)}
     }
-    LaunchedEffect(current,foreground,difficulty,refresh,leaderboardDay,config.friends,loadingSocial){
+    LaunchedEffect(current,foreground,boardMode,refresh,leaderboardDay,config.friends,loadingSocial){
         leaders=emptyList();leadersError=""
         if(current!=Screen.TODAY || !foreground || !config.friends)return@LaunchedEffect
         if(loadingSocial){leadersLoading=true;return@LaunchedEffect}
         if(!social.available){leadersError="Connect to see today's leaders.";return@LaunchedEffect}
         leadersLoading=true
-        try { leaders=social.leaders(difficulty) }
+        try { leaders=social.leaders(boardMode) }
         catch(cancelled:CancellationException){throw cancelled}
         catch(_:Exception){leadersError="Couldn’t load today’s leaders."}
         finally{leadersLoading=false}
@@ -205,32 +219,42 @@ private enum class Screen { HOME, PLAY, ONBOARDING, ACCOUNT, DIFFICULTY, TRIALS,
     DisposableEffect(lifecycle) {
         val observer=LifecycleEventObserver { _,event ->
             when(event){
-                Lifecycle.Event.ON_RESUME -> {foreground=true;reminders.played();reminders.sync()}
-                Lifecycle.Event.ON_PAUSE -> {foreground=false;reward=null;if(navigation.last()==Screen.PLAY && !down)paused=true}
+                Lifecycle.Event.ON_RESUME -> {foreground=true;reminders.sync()}
+                Lifecycle.Event.ON_PAUSE -> {foreground=false;reward=null;if(navigation.last()==Screen.PLAY && !down && !won && started && !paused){
+                    analytics.runEvent("run_interrupted",session,score)
+                    paused=true
+                }}
                 else -> Unit
             }
         };lifecycle.addObserver(observer)
         onDispose {lifecycle.removeObserver(observer);tilt.stop();audio.close()}
     }
     DisposableEffect(sensorActive,touch) {if(sensorActive && !touch)tilt.start() else tilt.stop();onDispose{tilt.stop()}}
-    LaunchedEffect(track,autoMusic,difficulty,music,current,running,preview,foreground,pack.owned,onboardingPlaying) {
-        audio.update(if(autoMusic && current!=Screen.MUSIC)difficulty.ordinal else if(track<3 || pack.owned || current==Screen.MUSIC && preview)track else 0,music,foreground && (running || current==Screen.MUSIC && preview || current==Screen.ONBOARDING && onboardingPlaying))
+    LaunchedEffect(track,autoMusic,difficulty,music,current,running,preview,foreground,pack.owned,onboardingPlaying,trying,previewTrack) {
+        audio.update(if(trying!=null && current==Screen.PLAY || current==Screen.STYLE && preview)previewTrack else if(autoMusic && current!=Screen.MUSIC)difficulty.ordinal else if(track<3 || pack.owned || current==Screen.MUSIC && preview)track else 0,music,foreground && (running || (current==Screen.MUSIC || current==Screen.STYLE) && preview || current==Screen.ONBOARDING && onboardingPlaying))
     }
-    fun go(screen:Screen){if(screen==Screen.STYLE)analytics.event("style_pack_view",difficulty,score);if(screen==Screen.MUSIC && autoMusic)track=difficulty.ordinal;if(navigation.last()!=screen)navigation.add(screen)}
+    fun go(screen:Screen){if(screen==Screen.STYLE){preview=false;previewSkin=trying ?: if(pack.owned)skin else BalanceSkin.NIGHT;if(trying==null)previewTrack=if(track>=3)track else 5;analytics.event("style_pack_view",difficulty,score)};if(screen==Screen.MUSIC && autoMusic)track=difficulty.ordinal;if(navigation.last()!=screen)navigation.add(screen)}
     fun back(){
         preview=false
         if(navigation.last()==Screen.ONBOARDING){
             if(onboardingStep>0){onboardingStep--;prefs.onboardingStep=onboardingStep}
             else {analytics.tutorial("tutorial_skip",onboardingStep,onboardingReplay);prefs.introduced=true;if(onboardingReplay && navigation.size>1){onboardingReplay=false;navigation.removeAt(navigation.lastIndex)}else {navigation.clear();navigation.add(Screen.HOME)}}
         } else if(navigation.last()==Screen.PLAY){
-            if(down || won){paused=false;down=false;won=false;tutorial=false;navigation.clear();navigation.add(Screen.HOME)}
+            if(down || won || !started && paused){trying=null;paused=false;down=false;won=false;navigation.clear();navigation.add(Screen.HOME)}
             else {paused=!paused;reward=null}
         } else if(navigation.size>1){if(navigation.last()==Screen.ACCOUNT)account.cancelSwitch();navigation.removeAt(navigation.lastIndex)}
     }
-    fun start(selectedTrial:Int=-1, first:Boolean=false){
-        runConfig=config;runBest=prefs.best(difficulty);runEnded=false;newBest=false;reward=null;recoveryShown=false;passesLogged=0;offerShown=false
-        trial=selectedTrial;tutorial=first;paused=false;down=false;won=false;score=0;started=false
-        game=BalancePhysicsFactory.create(difficulty,tutorial,trial,if(runConfig.freePasses)runConfig.freePassChance else 0);frozen.value=game.snapshot();reminders.played()
+    fun start(selectedTrial:Int=-1, sample:BalanceSkin?=null){
+        if(!runEnded && started) {
+            analytics.finish(session,"restart",score)
+            if(trying!=null)analytics.event("style_preview_end",difficulty,score)
+        }
+        trying=sample
+        preview=false
+        prefs.introduced=true
+        runConfig=config;runBest=prefs.best(difficulty);runEnded=false;newBest=false;reward=null;recoveryShown=false;passesLogged=0
+        trial=selectedTrial;paused=false;down=false;won=false;score=0;started=false
+        game=BalancePhysicsFactory.create(difficulty,false,trial,0);frozen.value=game.snapshot().copy(previousBest=if(trial<0)runBest else 0)
         navigation.clear();navigation.add(Screen.HOME);navigation.add(Screen.PLAY);tilt.calibrate()
     }
     fun finishOnboarding(skipped:Boolean){
@@ -243,24 +267,46 @@ private enum class Screen { HOME, PLAY, ONBOARDING, ACCOUNT, DIFFICULTY, TRIALS,
         analytics.screen(current.name.lowercase())
         if(current==Screen.ONBOARDING && !prefs.onboardingStarted){prefs.onboardingStarted=true;analytics.tutorial("tutorial_begin",0,false)}
     }
-    fun home(){if(!runEnded && started){prefs.completedRuns++;runEnded=true;analytics.event("tower_run_end",difficulty,score,"exit")};reward=null;paused=false;down=false;won=false;tutorial=false;navigation.clear();navigation.add(Screen.HOME)}
+    fun home(){
+        trying=null
+        reward=null
+        paused=false
+        down=false
+        won=false
+        navigation.clear()
+        navigation.add(Screen.HOME)
+    }
     fun celebrate(label:String){if(runConfig.celebrations){reward=BalanceReward(++rewardId,label);if(vibration)haptic.celebrate();analytics.event("tower_celebration",difficulty,score)}}
-    fun endRun(completed:Boolean){
-        if(runEnded)return
-        runEnded=true;prefs.completedRuns++
-        analytics.event("tower_run_end",difficulty,score,if(completed)"trial_complete" else "fall")
+    fun endRun(completed:Boolean,exit:Boolean=false){
+        if(runEnded || !started)return
+        runEnded=true
+        prefs.completedRuns++
+        reminders.played()
+        analytics.finish(session,if(exit)"exit" else if(completed)"trial_complete" else "fall",score)
+        if(trying!=null)analytics.event("style_preview_end",difficulty,score)
         newBest=trial<0 && score>runBest
-        if(completed)celebrate("TRIAL COMPLETE") else if(newBest)celebrate("NEW BEST")
-        offerShown=pack.ready && runConfig.offerEligible(prefs.completedRuns,newBest,completed,false,pack.owned,System.currentTimeMillis(),prefs.offerShownAt)
-        if(offerShown){prefs.offerShownAt=System.currentTimeMillis();analytics.event("style_offer_shown",difficulty,score)}
+        reward=null
+        if(completed)celebrate("TRIAL COMPLETE")
+        if(!completed && !exit)audio.fall(effects)
+    }
+    LaunchedEffect(game,down,won){
+        if(down || won)analytics.runEvent("result_shown",session,score)
     }
     fun landed(newScore:Int,recovered:Boolean,hold:Float){
-        if(newScore!=score){score=newScore;if(vibration)haptic.clink(.55f);audio.impact(effects);scope.launch{onLanding()};if(trial<0)prefs.record(difficulty,newScore)
+        if(newScore!=score){score=newScore
+            if(score==1)analytics.runEvent("first_landing",session,score)
+            if(vibration && !(runConfig.celebrations && (newScore%runConfig.milestoneEvery==0 || recovered && !recoveryShown)))haptic.clink(.45f)
+            audio.land(effects,activeSkin,newScore);scope.launch{onLanding()};if(trial<0)prefs.record(difficulty,newScore)
             if(newScore>0 && newScore%runConfig.milestoneEvery==0)celebrate("$newScore LAYERS")
         }
         if(recovered && !recoveryShown){recoveryShown=true;celebrate("NICE SAVE")}
         val complete=when(trial){0->newScore>=5;1->hold>=3;2->recovered;3->newScore>=8;else->false}
-        if(complete && !won){won=true;if(trial>=0)prefs.trialsComplete=maxOf(prefs.trialsComplete,trial+1);endRun(true)}
+        if(complete && !won){
+            won=true
+            if(trial==prefs.trialsComplete)prefs.trialsComplete=trial+1
+            trialSelected=prefs.trialsComplete.coerceAtMost(3)
+            endRun(true)
+        }
     }
     val audioStatus=audio.state.lowercase()
     CompositionLocalProvider(LocalBalancePalette provides palette) {
@@ -297,18 +343,18 @@ private enum class Screen { HOME, PLAY, ONBOARDING, ACCOUNT, DIFFICULTY, TRIALS,
                         PosterFit(if(accountState.signedIn)"SAVED" else "YOUR GAME",color=Ink)
                         Spacer(Modifier.height(24.dp))
                         if(accountState.signedIn){AccountIdentityCard(accountState,own?.username);Spacer(Modifier.height(18.dp))}
-                        Utility(if(accountState.demo)"LOCAL DEMO ACCOUNT" else if(accountState.signedIn)"CONNECTED WITH GOOGLE" else "KEEP YOUR USERNAME AND RECORDS ACROSS DEVICES.",size=11)
+                        Utility(if(accountState.demo)"LOCAL DEMO ACCOUNT" else if(accountState.signedIn)"CONNECTED WITH GOOGLE" else "Keep your scores when you switch phones.",size=11)
                         if(accountState.signedIn){Spacer(Modifier.height(12.dp));Utility(if(loadingSocial)"LOADING YOUR RECORDS…" else own?.let{"PLAYING AS @${it.username}"} ?: "YOU'RE SIGNED IN. CHOOSE A USERNAME TO COMPETE.",size=11);if(!loadingSocial && own==null)LinkRow("CHOOSE USERNAME"){go(Screen.PROFILE)}}
                         Spacer(Modifier.height(18.dp));TowerDrawing(decorativeFrame(),Modifier.fillMaxWidth().height(200.dp),decorative=true)
                         Utility(if(accountState.demo)"Sample identity and scores stay in this demo." else "Your Google name and email stay off the leaderboard. Choose a public username separately.",size=11)
                         Spacer(Modifier.height(16.dp));Utility("Guest play stays available. Signing out keeps device records here.",size=10)
                         Spacer(Modifier.weight(1f))
                     }
-                    Screen.HOME -> HomeScreen(difficulty,prefs.best(difficulty),{go(Screen.SETTINGS)},{go(Screen.DIFFICULTY)},{start()},{if(config.trials)go(Screen.TRIALS)},{go(Screen.TODAY)},config.trials){
+                    Screen.HOME -> HomeScreen(difficulty,prefs.best(difficulty),{go(Screen.SETTINGS)},{go(Screen.DIFFICULTY)},{analytics.event("play_tapped",difficulty);start()},{if(config.trials)go(Screen.TRIALS)},{go(Screen.TODAY)},config.trials){
                         if(homeOffer && !pack.owned){
                             Spacer(Modifier.height(12.dp))
                             Row(Modifier.fillMaxWidth().border(1.dp,Ink).background(Cream),verticalAlignment=Alignment.CenterVertically){
-                                PressSurface(Modifier.weight(1f).height(64.dp),"Explore Style Pack",onClick={go(Screen.STYLE)}){Column(Modifier.align(Alignment.CenterStart).padding(start=12.dp)){Utility("CHANGE THE MOOD",size=11);Utility("THEMES + MUSIC · ${pack.price}",size=9)}}
+                                PressSurface(Modifier.weight(1f).height(64.dp),"Explore Style Pack",onClick={go(Screen.STYLE)}){Column(Modifier.align(Alignment.CenterStart).padding(start=12.dp)){Utility("Style Pack",size=12);Utility("THEMES + MUSIC · ${pack.price}",size=9)}}
                                 PressSurface(Modifier.size(48.dp),"Dismiss Style Pack offer",onClick={homeOffer=false;analytics.event("style_offer_dismissed",difficulty)}){Utility("×",Modifier.align(Alignment.Center),size=24)}
                             }
                         }else if(pack.owned || config.styleDiscovery)LinkRow(if(pack.owned)"YOUR STYLE" else "THEMES + MUSIC"){go(Screen.STYLE)}
@@ -322,30 +368,51 @@ private enum class Screen { HOME, PLAY, ONBOARDING, ACCOUNT, DIFFICULTY, TRIALS,
                                     Column(Modifier.weight(1f)){Poster(mode.title,color=Ink,size=32);Utility("${mode.label} · ${mode.description}",size=11)}
                                 }
                             }
-                        };Rule();Spacer(Modifier.weight(1f));Utility("RECORDS ARE SEPARATE FOR EACH MODE.",size=9);Spacer(Modifier.height(12.dp));Action("PLAY ${difficulty.title}"){start()}
+                        };Rule();Spacer(Modifier.weight(1f));Utility("Each mode has its own best.",size=11);Spacer(Modifier.height(12.dp));Action("PLAY ${difficulty.title}"){start()}
                     }
                     Screen.TRIALS -> Page({back()}) {
                         PosterFit("TRIALS",color=Ink);Spacer(Modifier.height(22.dp))
                         val names=listOf("FIRST FIVE","ROUND TWO","SAVE IT","MIX IT UP")
                         val details=listOf("Land five slabs","Balance your first disc","Recover a lean","Build a mixed tower")
                         names.forEachIndexed { i,name ->
-                            Rule();PressSurface(Modifier.fillMaxWidth().heightIn(min=88.dp).background(if(trialSelected==i)Cobalt else Sun),onClick={if(i<=prefs.trialsComplete)trialSelected=i}) {
+                            val available=i<=prefs.trialsComplete || i==2
+                            Rule();PressSurface(Modifier.fillMaxWidth().heightIn(min=88.dp).background(if(trialSelected==i)Cobalt else Sun),onClick={if(available)trialSelected=i}) {
                                 Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)){Poster("0${i+1} / $name",color=if(trialSelected==i)Sun else Ink,size=24);Utility(details[i],color=if(trialSelected==i)Sun else Ink,size=11)}
-                                    if(i<prefs.trialsComplete)Selection(true) else if(i>prefs.trialsComplete)Utility("LOCK",size=10)
+                                    if(i<prefs.trialsComplete)Selection(true) else if(!available)Utility("Locked",size=10)
                                 }
                             }
                         };Rule();Spacer(Modifier.weight(1f));Spacer(Modifier.height(14.dp));Action("START TRIAL"){start(trialSelected)}
                     }
-                    Screen.PLAY -> PlayScreen(game,frozen,navigation.last()==Screen.PLAY && foreground,navigation.last()==Screen.PLAY && !paused && !down && !won && foreground && started,paused,down,won,tutorial,trial,score,touch,
+                    Screen.PLAY -> PlayScreen(game,frozen,navigation.last()==Screen.PLAY && foreground,navigation.last()==Screen.PLAY && !paused && !down && !won && foreground && started,paused,down,won,trial,score,touch,
                         balance={ if(touch)game.setInput(it) },tickInput={if(!touch)game.setInput((tilt.value*(.6f+sensitivity*1.6f)).coerceIn(-1f,1f))},
-                        drop={if(!down && !won && !paused){audio.interaction();if(!started)tilt.calibrate(); if(game.drop()){if(!started){if(prefs.firstPlayedAt==0L)prefs.firstPlayedAt=System.currentTimeMillis();analytics.event("tower_run_start",difficulty)};started=true;if(vibration)haptic.clink(.55f)}}},
+                        drop={if(!down && !won && !paused){audio.interaction();if(!started)tilt.calibrate(); if(game.drop()){if(!started){prefs.introduced=true
+                            if(prefs.firstPlayedAt==0L)prefs.firstPlayedAt=System.currentTimeMillis()
+                            session.start(difficulty,trial,touch,trying!=null)
+                            analytics.runEvent("tower_run_start",session,0)};started=true;audio.releasePiece(effects)}}},
                         frameChanged={frame ->
                             if(frame.passes>passesLogged){passesLogged=frame.passes;analytics.event("tower_free_pass",difficulty,frame.score);if(vibration)haptic.clink(.3f)}
-                            landed(frame.score,frame.recovered,frame.holdSeconds);if(frame.down && !down){down=true;prefs.introduced=true;tutorial=false;endRun(false)}},
-                        pause={paused=true;reward=null},resume={tilt.calibrate();paused=false},reset={start(trial,tutorial)},home={prefs.introduced=true;home()},settings={go(Screen.SETTINGS)},
+                            landed(frame.score,frame.recovered,frame.holdSeconds);if(frame.down && !down){down=true;prefs.introduced=true;endRun(false)}},
+                        pause={paused=true;reward=null},resume={tilt.calibrate();paused=false},reset={
+                            if(down || won)analytics.runEvent("retry_tapped",session,score)
+                            start(trial)
+                        },home={prefs.introduced=true;home()},settings={go(Screen.SETTINGS)},
                         toggleMusic={music=if(music>0f)0f else .7f;prefs.music=music},musicOn=music>0f,
-                        useTouch={touch=true;prefs.touch=true},nextTrial={start((trial+1).coerceAtMost(3))},offer=showOffer,style={go(Screen.STYLE)},invite=config.friends && prefs.completedRuns>=runConfig.inviteAfterRuns,friends={go(Screen.RIVALS)},record=newBest)
+                        useTouch={touch=!touch;prefs.touch=touch;tilt.calibrate()},nextTrial={start((trial+1).coerceAtMost(prefs.trialsComplete).coerceAtMost(3))},style={go(Screen.STYLE)},record=newBest,best=runBest,hasTilt=tilt.available,
+                        end={
+                            if(started){paused=false;down=true;endRun(false,true)}
+                            else {prefs.introduced=true;home()}
+                        },sample=trying!=null,share={frame->
+                            val style=activeSkin
+                            val mode=difficulty
+                            val layers=score
+                            val challenge=trial
+                            scope.launch {
+                                try { shareTower(context,frame,style,mode,layers,challenge) }
+                                catch(cancelled:CancellationException){throw cancelled}
+                                catch(_:Exception){android.widget.Toast.makeText(context,"Couldn’t share this tower.",android.widget.Toast.LENGTH_SHORT).show()}
+                            }
+                        })
                     Screen.SETTINGS -> Page({back()},reviewAccess=if(demoSession==null)({go(Screen.REVIEW_ACCESS)}) else null) {
                         PosterFit("SETTINGS",color=Ink);Spacer(Modifier.height(15.dp))
                         SettingSlider("MUSIC",music,{music=it;prefs.music=it})
@@ -362,10 +429,10 @@ private enum class Screen { HOME, PLAY, ONBOARDING, ACCOUNT, DIFFICULTY, TRIALS,
                         if(pack.owned || config.styleDiscovery || config.offerSettings && config.payments && pack.ready){LinkRow("STYLE PACK"){go(Screen.STYLE)};Rule()}
                         if(accountState.configured || accountState.signedIn){LinkRow(if(accountState.demo)"DEMO ACCOUNT" else if(accountState.signedIn)"GOOGLE ACCOUNT" else "SAVE WITH GOOGLE"){go(Screen.ACCOUNT)};Rule()}
                         LinkRow("HOW TO PLAY"){onboardingReplay=true;onboardingStep=0;prefs.onboardingStep=0;prefs.onboardingBalance=0;analytics.event("tutorial_replay",difficulty);go(Screen.ONBOARDING)};Rule()
-                        LinkRow("RESET LEVEL"){start(trial,tutorial)};Rule();LinkRow("PRIVACY"){context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://stack-damercy.web.app/privacy")))};Rule()
+                        LinkRow("PRIVACY"){context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://stack-damercy.web.app/privacy")))};Rule()
                     }
                     Screen.MUSIC -> Page({back()},footer={
-                        if(track>=3 && !pack.owned){Utility("15 SECOND PREVIEW · STYLE PACK",Modifier.padding(top=14.dp),size=10);LinkRow("KEEP THIS GROOVE"){go(Screen.STYLE)}}
+                        if(track>=3 && !pack.owned){Utility("15-second preview",Modifier.padding(top=14.dp),size=10);LinkRow("Style Pack"){go(Screen.STYLE)}}
                     }) {
                         PosterFit("MUSIC")
                         TowerDrawing(decorativeFrame(),Modifier.fillMaxWidth().height(125.dp),decorative=true)
@@ -385,17 +452,18 @@ private enum class Screen { HOME, PLAY, ONBOARDING, ACCOUNT, DIFFICULTY, TRIALS,
                         var time by remember{mutableStateOf(competitionTimeLabel())}
                         LaunchedEffect(foreground){while(foreground){time=competitionTimeLabel();delay(60_000)}}
                         PosterFit("TODAY");Utility(time.date,Modifier.padding(top=14.dp),size=10)
+                        Utility("Your best today",Modifier.padding(vertical=16.dp));Rule()
+                        Difficulty.entries.forEach {mode ->SettingRow(mode.title){Utility("${prefs.today(mode)}",size=22)};Rule()}
                         if(config.friends){
-                            Utility("TOP THREE",Modifier.padding(vertical=16.dp))
-                            Row(Modifier.fillMaxWidth().border(1.dp,Ink)){Difficulty.entries.forEach{mode->PressSurface(Modifier.weight(1f).height(44.dp).background(if(mode==difficulty)Ink else Sun),"Leaderboard ${mode.title}",onClick={difficulty=mode;prefs.difficulty=mode}){Utility(mode.label,Modifier.align(Alignment.Center),if(mode==difficulty)Sun else Ink,size=10)}}}
+                            Utility("Today’s leaders",Modifier.padding(vertical=16.dp))
+                            Row(Modifier.fillMaxWidth().border(1.dp,Ink)){Difficulty.entries.forEach{mode->PressSurface(Modifier.weight(1f).height(44.dp).background(if(mode==boardMode)Ink else Sun),"Leaderboard ${mode.title}",onClick={boardMode=mode}){Utility(mode.label,Modifier.align(Alignment.Center),if(mode==boardMode)Sun else Ink,size=10)}}}
                             if(leadersLoading)Utility("LOADING…",Modifier.padding(vertical=16.dp),size=10)
                             else if(leadersError.isNotBlank()){Utility(leadersError,Modifier.padding(top=16.dp),size=10);LinkRow("RETRY"){refresh++}}
-                            else if(leaders.isEmpty())Utility("First tower takes the lead.",Modifier.padding(vertical=20.dp),size=11)
-                            else leaders.forEachIndexed{index,player->Row(Modifier.fillMaxWidth().heightIn(min=64.dp).testTag("daily_rank_${index+1}"),verticalAlignment=Alignment.CenterVertically){Utility("0${index+1}",Modifier.padding(end=16.dp),color=if(index==0)Vermilion else Ink,size=22);Utility("@${player.username}",Modifier.weight(1f),size=13);Utility("${player.score(difficulty,true)}",size=22)};Rule()}
+                            else if(leaders.isEmpty())Utility("No scores yet today.",Modifier.padding(vertical=20.dp),size=11)
+                            else leaders.forEachIndexed{index,player->Row(Modifier.fillMaxWidth().heightIn(min=64.dp).testTag("daily_rank_${index+1}"),verticalAlignment=Alignment.CenterVertically){Utility("0${index+1}",Modifier.padding(end=16.dp),color=if(index==0)Vermilion else Ink,size=22);Utility("@${player.username}",Modifier.weight(1f),size=13);Utility("${player.score(boardMode,true)}",size=22)};Rule()}
                         }
-                        Utility("YOUR DAILY BEST",Modifier.padding(vertical=16.dp));Rule()
-                        Difficulty.entries.forEach {mode ->SettingRow(mode.title){Utility("${prefs.today(mode)}",size=22)};Rule()}
-                        Spacer(Modifier.height(24.dp));Utility(time.reset,size=10)
+                        if(own==null && config.friends) Utility("Choose a username to post a score.",Modifier.padding(top=12.dp),size=11)
+                        Spacer(Modifier.height(12.dp));Utility(time.reset,size=10)
                         Spacer(Modifier.weight(1f));if(config.friends)Action("FRIENDS"){go(Screen.RIVALS)};LinkRow(if(own==null)"SET USERNAME" else "@${own!!.username}"){go(Screen.PROFILE)}
                     }
                     Screen.RIVALS -> Page({back()}) {
@@ -456,21 +524,45 @@ private enum class Screen { HOME, PLAY, ONBOARDING, ACCOUNT, DIFFICULTY, TRIALS,
                     }
                     Screen.STYLE -> Page({back()},footer={
                         if(pack.message.isNotBlank())Utility(pack.message,Modifier.padding(vertical=10.dp),size=10)
-                        if(!pack.owned && config.payments && config.verificationReady && pack.ready && !pack.busy && !pack.pending)Action("UNLOCK ${pack.price}"){analytics.event("style_purchase_started",difficulty,score);(context as? android.app.Activity)?.let{store.buy(it,config)}}
-                        else if(!pack.owned && pack.message.isBlank())Utility(if(pack.busy)"CHECKING PURCHASE..." else "PACK COMING SOON",Modifier.padding(vertical=16.dp),size=10)
+                        if(!pack.owned && config.payments && config.verificationReady && pack.ready && pack.price.isNotBlank() && !pack.busy && !pack.pending)Action("Buy once · ${pack.price}"){analytics.event("style_purchase_started",difficulty,score);(context as? android.app.Activity)?.let{store.buy(it,config)}}
+                        else if(!pack.owned && pack.message.isBlank())Utility(if(pack.busy)"Checking Google Play…" else "Buying is unavailable right now.",Modifier.padding(vertical=16.dp),size=10)
                     }) {
-                        PosterFit("YOUR STYLE",color=Ink);Utility("THREE THEMES. THREE NEW GROOVES.",Modifier.padding(vertical=16.dp),size=10)
+                        PosterFit("YOUR STYLE",color=Ink);Utility("Three looks. Three soundtracks. Mix them however you like.",Modifier.padding(vertical=12.dp),size=12)
+                        if(!pack.owned){
+                            Action("Try a round",outline=true){
+                                analytics.event("style_preview_start",difficulty)
+                                start(sample=previewSkin ?: BalanceSkin.NIGHT)
+                            }
+                            Utility("Free preview · No purchase required",Modifier.padding(vertical=8.dp),size=11)
+                        }
+                        listOf("After Hours","Neon Tape","Last Light").forEachIndexed { index,title ->
+                            val id=index+3
+                            val selected=previewTrack==id
+                            PressSurface(Modifier.fillMaxWidth().height(48.dp),onClick={
+                                preview=!selected || !preview
+                                previewTrack=id
+                                if(pack.owned){track=id;prefs.track=id;autoMusic=false;prefs.autoMusic=false}
+                                analytics.event("style_music_preview",difficulty)
+                            }){
+                                Utility(title,Modifier.align(Alignment.CenterStart),size=13)
+                                Utility(if(selected && preview)"Stop" else if(selected)"Selected" else "Listen",
+                                    Modifier.align(Alignment.CenterEnd),size=11)
+                            }
+                        }
                         BalanceSkin.entries.forEach{choice->
-                            Rule();PressSurface(Modifier.fillMaxWidth().height(130.dp),"Theme ${choice.title}",onClick={if(choice==BalanceSkin.GOLD || pack.owned){skin=choice;prefs.skin=choice}}){
+                            Rule();PressSurface(Modifier.fillMaxWidth().height(130.dp),"Theme ${choice.title}",onClick={
+                                previewSkin=choice
+                                if(choice==BalanceSkin.GOLD || pack.owned){skin=choice;prefs.skin=choice}
+                                else analytics.event("style_look_preview",difficulty,choice.ordinal)
+                            }){
                                 CompositionLocalProvider(LocalBalancePalette provides choice.palette){
                                     Row(Modifier.fillMaxSize().background(choice.palette.background).padding(12.dp),verticalAlignment=Alignment.CenterVertically){
-                                        Column(Modifier.weight(1f)){Poster(choice.title,color=choice.palette.ink,size=34);Utility(if(skin==choice && (pack.owned || choice==BalanceSkin.GOLD))"SELECTED" else if(choice==BalanceSkin.GOLD)"FREE" else if(pack.owned)"USE THEME" else "STYLE PACK",color=choice.palette.ink,size=9)}
+                                        Column(Modifier.weight(1f)){Poster(choice.title,color=choice.palette.ink,size=34);Utility(if(previewSkin==choice)"Selected" else if(choice==BalanceSkin.GOLD)"Free" else if(pack.owned)"Use theme" else "Try this look",color=choice.palette.ink,size=9)}
                                         TowerDrawing(decorativeFrame(),Modifier.width(130.dp).fillMaxHeight(),decorative=true)
                                     }
                                 }
                             }
-                        };Rule();Utility("AFTER HOURS / NEON TAPE / LAST LIGHT",Modifier.padding(vertical=16.dp),size=10)
-                        Utility("Same physics. Same scores. Yours to keep.",size=10)
+                        };Rule()
                         LinkRow("RESTORE PURCHASES"){store.restore()}
                         if(!pack.ready && !pack.owned)LinkRow("RETRY"){scope.launch{store.sync(config)}}
                     }
@@ -529,18 +621,18 @@ private fun decorativeFrame(variant:Int=1):BalanceFrame {
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Utility("STACK",Modifier.testTag("brand_mark"),color=Ink,size=9);Symbol("Settings",onClick=settings)}
             if(wide)Row(Modifier.weight(1f).fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(50.dp)) {
-                Column(Modifier.weight(1f)){PosterFit("STACK");Utility("TAP. TILT. RECOVER.",Modifier.fillMaxWidth(),align=TextAlign.Center);TowerDrawing(decorativeFrame(),Modifier.fillMaxWidth().height(240.dp),decorative=true)}
+                Column(Modifier.weight(1f)){PosterFit("STACK");Spacer(Modifier.height(8.dp));TowerDrawing(decorativeFrame(),Modifier.fillMaxWidth().height(240.dp),decorative=true)}
                 Column(Modifier.weight(1f)){HomeActions(difficulty,best,modes,play,trials,today,trialsEnabled);style()}
             } else {
                 BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-                    val headlineHeight=minOf(maxWidth,maxHeight*.62f)
+                    val headlineHeight=minOf(maxWidth,maxHeight*.47f)
                     var headlinePixels by remember { mutableIntStateOf(1) }
                     val headlineTarget=with(androidx.compose.ui.platform.LocalDensity.current){headlineHeight.toPx()}
                     Column(Modifier.fillMaxSize(),horizontalAlignment=Alignment.CenterHorizontally) {
                         Box(Modifier.fillMaxWidth().height(headlineHeight)) {
                             PosterFit("STACK",Modifier.onSizeChanged{headlinePixels=it.height}.graphicsLayer {scaleY=headlineTarget/headlinePixels.coerceAtLeast(1);transformOrigin=TransformOrigin(.5f,0f)})
                         }
-                        Utility("TAP. TILT. RECOVER.",Modifier.fillMaxWidth(),align=TextAlign.Center)
+                        Spacer(Modifier.height(8.dp))
                         TowerDrawing(decorativeFrame(),Modifier.fillMaxWidth().weight(1f),decorative=true)
                     }
                 }
@@ -552,98 +644,226 @@ private fun decorativeFrame(variant:Int=1):BalanceFrame {
 @Composable private fun HomeActions(difficulty:Difficulty,best:Int,modes:()->Unit,play:()->Unit,trials:()->Unit,today:()->Unit,trialsEnabled:Boolean){
     Utility("BEST $best · ${difficulty.title}",Modifier.fillMaxWidth(),align=TextAlign.Center);Spacer(Modifier.height(6.dp));PressSurface(Modifier.fillMaxWidth().height(48.dp),onClick=modes){Utility("${difficulty.title} / ${difficulty.label} ⌄",Modifier.align(Alignment.Center))};Action("PLAY",onClick=play);Spacer(Modifier.height(10.dp));Rule();Row(Modifier.fillMaxWidth()){if(trialsEnabled)PressSurface(Modifier.weight(1f).height(52.dp),onClick=trials){Utility("TRIALS",Modifier.align(Alignment.Center))};PressSurface(Modifier.weight(1f).height(52.dp),onClick=today){Utility("TODAY",Modifier.align(Alignment.Center))}}
 }
-@Composable private fun PlayScreen(game:BalancePhysics,frameState:MutableState<BalanceFrame>,visible:Boolean,running:Boolean,paused:Boolean,down:Boolean,won:Boolean,tutorial:Boolean,trial:Int,score:Int,touch:Boolean,balance:(Float)->Unit,tickInput:()->Unit,drop:()->Unit,frameChanged:(BalanceFrame)->Unit,pause:()->Unit,resume:()->Unit,reset:()->Unit,home:()->Unit,settings:()->Unit,toggleMusic:()->Unit,musicOn:Boolean,useTouch:()->Unit,nextTrial:()->Unit,offer:Boolean=false,style:()->Unit={},invite:Boolean=false,friends:()->Unit={},record:Boolean=false) {
+@Composable private fun PlayScreen(game:BalancePhysics,frameState:MutableState<BalanceFrame>,visible:Boolean,running:Boolean,paused:Boolean,down:Boolean,won:Boolean,trial:Int,score:Int,touch:Boolean,balance:(Float)->Unit,tickInput:()->Unit,drop:()->Unit,frameChanged:(BalanceFrame)->Unit,pause:()->Unit,resume:()->Unit,reset:()->Unit,home:()->Unit,settings:()->Unit,toggleMusic:()->Unit,musicOn:Boolean,useTouch:()->Unit,nextTrial:()->Unit,style:()->Unit,record:Boolean=false,best:Int,hasTilt:Boolean,end:()->Unit,sample:Boolean,share:(BalanceFrame)->Unit) {
     val palette=LocalBalancePalette.current
     val Sun=palette.background;val Cobalt=palette.primary;val Vermilion=palette.accent;val Ink=palette.ink;val Cream=palette.paper
+    val stable = remember(game) { mutableStateOf(frameState.value.copy(incoming=null)) }
     var lean by remember(game){mutableFloatStateOf(0f)}
-    var recovered by remember(game){mutableStateOf(false)}
+
     var hold by remember(game){mutableIntStateOf(0)}
     var passes by remember(game){mutableIntStateOf(0)}
     var showPass by remember(game){mutableStateOf(false)}
     val input by rememberUpdatedState(tickInput)
     val changed by rememberUpdatedState(frameChanged)
     LaunchedEffect(game,running,down,paused,visible) {
-        if(!visible || !running && (!down || paused))return@LaunchedEffect
+        if(!visible)return@LaunchedEffect
+        if(down){
+            if(game.snapshot().down){
+                // Show the actual fall briefly. The retry button is already active.
+                val start = withFrameNanos { it }
+                var previous = start
+                while(isActive && previous-start < 300_000_000L){
+                    val now=withFrameNanos { it }
+                    frameState.value=game.advance((now-previous)/1e9)
+                    previous=now
+                }
+            }
+            frameState.value=stable.value
+            return@LaunchedEffect
+        }
+        if(!running)return@LaunchedEffect
         var last=withFrameNanos{it}
         var next=last+16_666_667L
         while(isActive){
             val now=withFrameNanos{it}
             if(now+500_000L<next)continue
             next+=16_666_667L;if(next<now)next=now+16_666_667L
-            if(down && game.collapseFinished)break
             input()
+            val dt = (now-last)/1e9
             Trace.beginSection("Balance.Physics")
-            val frame=try { game.advance((now-last)/1e9) } finally { Trace.endSection() };last=now
-            frameState.value=frame
+            val raw=try { game.advance(dt) } finally { Trace.endSection() }
+            last=now
+            val load = if(raw.canDrop || raw.down)towerStrain(raw.pieces,frameState.value.pieces,dt.toFloat()) else frameState.value.strain
+            val frame=raw.copy(strain=load,previousBest=if(trial<0)best else 0)
+            if(!frame.down && frame.canDrop && (frame.score>stable.value.score || abs(load.amount)<.7f))
+                stable.value=frame.copy(incoming=null)
+            if(frame.down && abs(load.amount)>.55f) stable.value=stable.value.copy(strain=load)
+            frameState.value=if(frame.down)stable.value else frame
             // Only coarse HUD changes recompose; the drawing reads the frame itself.
-            val nextLean=(frame.lean*25).toInt()/25f;if(nextLean!=lean)lean=nextLean
-            recovered=frame.recovered;hold=frame.holdSeconds.toInt()
+            val risk = if(abs(load.amount)>.52f && abs(load.amount)>abs(frame.lean)) load.amount.coerceIn(-1f,1f) else frame.lean
+            val nextLean=(risk*25).toInt()/25f;if(nextLean!=lean)lean=nextLean
+            hold=frame.holdSeconds.toInt()
             if(frame.passes>passes){passes=frame.passes;showPass=true}
             changed(frame)
         }
     }
     val latestDrop by rememberUpdatedState(drop)
-    BoxWithConstraints(Modifier.fillMaxSize().background(Sun).pointerInput(paused,down,won){
-        detectTapGestures{if(!paused && !down && !won && frameState.value.canDrop)latestDrop()}
+    val steer by rememberUpdatedState(balance)
+    BoxWithConstraints(Modifier.fillMaxSize().background(Sun).pointerInput(game,paused,down,won,touch){
+        if(paused || down || won)return@pointerInput
+        awaitEachGesture {
+            val first = awaitFirstDown()
+            var dragged = false
+            var cancelled = false
+            try {
+                do {
+                    val event = awaitPointerEvent()
+                    val pointer = event.changes.firstOrNull { it.id==first.id } ?: break
+                    if(pointer.isConsumed || event.changes.size>1)cancelled=true
+                    val delta = pointer.position-first.position
+                    if(delta.getDistance()>viewConfiguration.touchSlop)dragged=true
+                    if(pointer.changedToUpIgnoreConsumed()){
+                        if(!dragged && !cancelled && frameState.value.canDrop)latestDrop()
+                        break
+                    }
+                    if(dragged && !cancelled && touch){
+                        pointer.consume()
+                        steer((delta.x/(size.width*.33f)).coerceIn(-1f,1f))
+                    }
+                } while(pointer.pressed)
+            } finally { if(dragged && touch)steer(0f) }
+        }
     }.testTag("game_surface").padding(horizontal=20.dp,vertical=8.dp)) {
         val wide=maxWidth>=650.dp
         val availableWidth=maxWidth
-        val headline=when {down->"DOWN.";won->"NICE.";trial==1->"ROUND";trial>=0->"HOLD";abs(lean)>.26f->"EASY";recovered->"HOLD";else->"STACK"}
+        val headline=when {
+            paused -> "PAUSE"
+            won -> "NICE."
+            else -> "$score"
+        }
+        val target = nextTarget(score,best)
+        val caption = when {
+            trial>=0 -> "TRIAL 0${trial+1}"
+            sample -> "Preview  ·  $score / $target"
+            down -> "Next goal  ${nextTarget(score, best)}"
+            paused -> layerLabel(score)
+            else -> "Goal  $score / $target"
+        }
+        val boardHeight = maxHeight
         Column(Modifier.fillMaxSize()) {
-            Row(Modifier.fillMaxWidth().semantics{contentDescription="Run: $score layers, ${when{down->"over";won->"complete";paused->"paused";else->"playing"}}"}.testTag("run_status"),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){Utility("STACK",Modifier.testTag("brand_mark"),color=Ink,size=9);Utility(if(showPass && !paused && !down && !won)"" else if(trial>=0)"TRIAL 0${trial+1}" else if(score>0)layerLabel(score) else "");Symbol(if(paused||down||won)"Close" else "Pause",onClick=if(down||won)home else if(paused)resume else pause)}
+            Row(Modifier.fillMaxWidth().semantics{contentDescription="Run: $score layers, ${when{down->"over";won->"complete";paused->"paused";else->"playing"}}"}.testTag("run_status"),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){Utility("STACK",Modifier.testTag("brand_mark"),color=Ink,size=9);Utility(if(showPass && !paused && !down && !won)"" else caption,size=13);Symbol(if(paused||down||won)"Close" else "Pause",onClick=if(down||won)home else if(paused)resume else pause)}
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if(wide)Row(Modifier.fillMaxSize(),verticalAlignment=Alignment.CenterVertically) {
                     Column(Modifier.weight(.9f).fillMaxHeight().padding(end=24.dp)) {
-                        MovingPoster(if(paused)"PAUSE" else headline,size=130)
-                        Utility(if(paused)"" else if(down)"" else instruction(score,touch,trial,lean,recovered),Modifier.fillMaxWidth(),align=TextAlign.Center)
+                        Poster(headline,size=if(boardHeight<480.dp)42 else 78)
+                        Utility(if(paused)"" else if(down)"" else instruction(score,touch,trial,lean),Modifier.fillMaxWidth(),align=TextAlign.Center)
                         Spacer(Modifier.weight(1f))
                         if(!paused && !down && !won)ThumbControls(lean,touch,balance)
-                        RunActions(paused,down,won,trial,hold,score,touch,tutorial,resume,reset,home,toggleMusic,musicOn,settings,useTouch,nextTrial,offer,style,invite,friends,record)
+                        RunActions(paused,down,won,trial,hold,score,touch,resume,reset,home,toggleMusic,musicOn,settings,useTouch,nextTrial,style,record,best,hasTilt,end,sample,{share(stable.value)})
                     }
-                    key(game){PlayCanvas(frameState,Modifier.weight(1.1f).fillMaxHeight(),paused,drop,won)}
+                    key(game){PlayCanvas(frameState,Modifier.weight(1.1f).fillMaxHeight(),paused,drop,won || down)}
                 } else {
-                    MovingPoster(if(paused)"PAUSE" else headline,Modifier.align(Alignment.TopCenter),size=(availableWidth.value*.45f).toInt())
-                    key(game){PlayCanvas(frameState,Modifier.fillMaxSize().padding(top=availableWidth*.45f+8.dp,bottom=if(paused||down||won)100.dp else 74.dp),paused,drop,won)}
-                    if(!paused && !down && !won)Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally){Utility(instruction(score,touch,trial,lean,recovered),align=TextAlign.Center,size=10);ThumbControls(lean,touch,balance)}
+                    val header = minOf(availableWidth*.24f,boardHeight*.20f,94.dp)
+                    Poster(headline,Modifier.align(Alignment.TopCenter),size=header.value.toInt().coerceAtLeast(16),align=TextAlign.Center)
+                    val playing = !paused && !down && !won
+                    if(playing) Utility(
+                        instruction(score,touch,trial,lean),
+                        Modifier.align(Alignment.TopCenter).padding(top=header+8.dp),
+                        align=TextAlign.Center,size=15
+                    )
+                    key(game){
+                        PlayCanvas(frameState,Modifier.fillMaxSize().padding(
+                            top=header + if(playing)40.dp else 8.dp,
+                            bottom=if(playing)98.dp else 0.dp
+                        ),paused,drop,won || down)
+                    }
+                    if(playing)Box(Modifier.align(Alignment.BottomCenter)){ThumbControls(lean,touch,balance)}
                 }
             }
-            if(!wide)RunActions(paused,down,won,trial,hold,score,touch,tutorial,resume,reset,home,toggleMusic,musicOn,settings,useTouch,nextTrial,offer,style,invite,friends,record)
+            if(!wide)RunActions(paused,down,won,trial,hold,score,touch,resume,reset,home,toggleMusic,musicOn,settings,useTouch,nextTrial,style,record,best,hasTilt,end,sample,{share(stable.value)})
         }
         if(showPass && !paused && !down && !won)PassCue(Modifier.align(Alignment.TopCenter).padding(top=12.dp),passes){showPass=false}
     }
 }
 @Composable private fun PlayCanvas(frame:State<BalanceFrame>,modifier:Modifier,paused:Boolean,drop:()->Unit,complete:Boolean){
     // This small scope alone observes the 60 Hz frame, keeping navigation and text idle.
-    PressSurface(modifier.testTag("game_scene"),if(complete)"Completed tower" else "Drop the next piece",{if(!paused && !complete && frame.value.canDrop)drop()},enabled=!paused && !complete,pressFeedback=false){key(frame){TowerDrawing({if(complete)frame.value.copy(incoming=null) else frame.value},Modifier.fillMaxSize(),if(paused).17f else 1f)}}
+    Box(modifier.testTag("game_scene").semantics {
+        contentDescription=if(complete)"Finished tower" else "Drop the next piece"
+        if(!paused && !complete)onClick { if(frame.value.canDrop){drop();true}else false }
+    }) {
+        key(complete, complete && frame.value.down){
+            TowerDrawing({if(complete)frame.value.copy(incoming=null) else frame.value},Modifier.fillMaxSize(),if(paused).17f else 1f)
+        }
+    }
 }
 @Composable private fun ThumbControls(lean:Float,touch:Boolean,balance:(Float)->Unit){
     Box(Modifier.fillMaxWidth().height(98.dp),contentAlignment=Alignment.Center){
         BalanceGauge(lean,Modifier.widthIn(max=260.dp).testTag("balance_control"),touch,balance)
     }
 }
-private fun instruction(score:Int,touch:Boolean,trial:Int,lean:Float,recovered:Boolean)=when {
-    trial==0->"LAND FIVE SLABS."
-    trial==1->"LAND THE DISC. HOLD FOR 3 SECONDS."
-    trial==2->"RECOVER A LEAN."
-    trial==3->"BUILD EIGHT LAYERS."
-    score==0->if(touch)"Tap to begin." else "Hold comfortably. Tap to begin."
-    abs(lean)>.26f->if(lean>0)"A LITTLE LEFT." else "A LITTLE RIGHT."
-    recovered->"NICE SAVE."
-    else->"TAP TO LAND. FIND YOUR BALANCE."
+private fun instruction(score:Int,touch:Boolean,trial:Int,lean:Float)=when {
+    trial==0->"Land five slabs"
+    trial==1->"Keep the disc up for 3 seconds"
+    trial==2->"Catch the lean"
+    trial==3->"Build eight layers"
+    score==0->"Tap to drop"
+    abs(lean)>.9f->""
+    abs(lean)>.26f->if(lean>0)"← A little left" else "A little right →"
+    score<4 -> if(touch)"Drag to steady it" else "Tilt to steady it"
+    else->""
 }
 
-@Composable private fun RunActions(paused:Boolean,down:Boolean,won:Boolean,trial:Int,hold:Int,score:Int,touch:Boolean,tutorial:Boolean,resume:()->Unit,reset:()->Unit,home:()->Unit,toggleMusic:()->Unit,musicOn:Boolean,settings:()->Unit,useTouch:()->Unit,nextTrial:()->Unit,offer:Boolean=false,style:()->Unit={},invite:Boolean=false,friends:()->Unit={},record:Boolean=false) {
-            AnimatedContent(when{paused->1;down->2;won->3;else->0},transitionSpec={(fadeIn(tween(130))+slideInVertically(spring(.75f,600f)){it/3}) togetherWith (fadeOut(tween(90))+slideOutVertically(tween(130)){it/3})},label="Run actions") { mode ->
-                Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-                    when(mode) {
-                        1->{Action("RESUME",onClick=resume);Action("RESET LEVEL",outline=true,onClick=reset);Action("END RUN",outline=true,onClick=home);Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){PressSurface(Modifier.height(48.dp),onClick=toggleMusic){Utility(if(musicOn)"MUSIC ON" else "MUSIC OFF",Modifier.align(Alignment.Center))};PressSurface(Modifier.height(48.dp),onClick=settings){Utility("SETTINGS",Modifier.align(Alignment.Center))}}}
-                        2->{if(record)Utility("NEW BEST",Modifier.fillMaxWidth(),align=TextAlign.Center);Utility(layerLabel(score),Modifier.fillMaxWidth(),size=24,align=TextAlign.Center);Action("PLAY AGAIN",onClick=reset);if(offer)LinkRow("STYLE PACK",style);if(invite)LinkRow("FRIENDS",friends);LinkRow("HOME",home)}
-                        3->{Utility(if(trial<0)"TOWER COMPLETE." else if(trial==3)"ALL FOUR. NICE WORK." else "TRIAL COMPLETE",Modifier.fillMaxWidth(),align=TextAlign.Center);Action(if(trial<0 || trial==3)"PLAY AGAIN" else "NEXT TRIAL",onClick=if(trial<0 || trial==3)reset else nextTrial);if(offer)LinkRow("STYLE PACK",style);if(invite)LinkRow("FRIENDS",friends);LinkRow("HOME",home)}
-                        else->{if(trial==1)Utility("${hold.coerceAtMost(3)} / 3 SEC",Modifier.fillMaxWidth(),align=TextAlign.Center)
-                            if(score==0 && tutorial && !touch)PressSurface(Modifier.fillMaxWidth().height(48.dp),onClick=useTouch){Utility("USE TOUCH INSTEAD",Modifier.align(Alignment.Center),size=10)}
-                            else Utility(if(touch)"DRAG TO BALANCE" else "TILT TO BALANCE",Modifier.fillMaxWidth().padding(vertical=14.dp),size=9,align=TextAlign.Center)}
-                    }
+@Composable
+private fun RunActions(
+    paused: Boolean, down: Boolean, won: Boolean, trial: Int, hold: Int, score: Int, touch: Boolean,
+    resume: () -> Unit, reset: () -> Unit, home: () -> Unit, toggleMusic: () -> Unit,
+    musicOn: Boolean, settings: () -> Unit, useTouch: () -> Unit, nextTrial: () -> Unit,
+    style: () -> Unit, record: Boolean, best: Int, hasTilt: Boolean, end: () -> Unit,
+    sample: Boolean, share: () -> Unit
+) {
+    // Remove old controls in the same frame as a restart. An outgoing button
+    // must never cover the new board or intercept its first tap.
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        when {
+            paused -> {
+                Action("RESUME", onClick = resume)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Action("RESTART", Modifier.weight(1f), outline = true, onClick = reset)
+                    Action("END RUN", Modifier.weight(1f), outline = true, onClick = end)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    RunLink(if (musicOn) "MUSIC ON" else "MUSIC OFF", toggleMusic)
+                    RunLink("SETTINGS", settings)
                 }
             }
+            down -> {
+                val summary = when {
+                    trial >= 0 -> layerLabel(score)
+                    record -> "New best"
+                    else -> "Best $best"
+                }
+                Utility(summary, Modifier.fillMaxWidth(), size = 15, align = TextAlign.Center)
+                Action("PLAY AGAIN", onClick = reset)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    RunLink("HOME", home)
+                    if (sample) RunLink("Style Pack", style)
+                    else if (score > 0 && trial < 0) RunLink("Share tower", share)
+                }
+            }
+            won -> {
+                Utility(if (trial == 3) "All four complete" else "Trial complete",
+                    Modifier.fillMaxWidth(), align = TextAlign.Center)
+                if (trial == 3) Action("PLAY AGAIN", onClick = reset)
+                else Action("NEXT TRIAL", onClick = nextTrial)
+                LinkRow("HOME", home)
+            }
+            else -> {
+                if (trial == 1) Utility("${hold.coerceAtMost(3)} / 3 SEC", Modifier.fillMaxWidth(), align = TextAlign.Center)
+                if (score == 0 && hasTilt) {
+                    PressSurface(Modifier.fillMaxWidth().height(48.dp), onClick = useTouch) {
+                        Utility(if (touch) "Use tilt" else "Use touch", Modifier.align(Alignment.Center))
+                    }
+                } else Spacer(Modifier.height(48.dp))
+            }
+        }
+    }
 }
+
+@Composable
+private fun RunLink(label: String, click: () -> Unit) {
+    PressSurface(Modifier.height(48.dp).widthIn(min = 48.dp), onClick = click) {
+        Utility(label, Modifier.align(Alignment.Center))
+    }
+}
+
 private fun layerLabel(score:Int)="$score ${if(score==1)"LAYER" else "LAYERS"}"

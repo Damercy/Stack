@@ -92,7 +92,13 @@ class BalancePhysicsTest {
     @Test fun difficultyRampsOnlyAfterLandingAndWithoutTeleporting() {
         val game=BalancePhysics(Difficulty.STEADY);assertEquals(1f,game.speedMultiplier(),0f)
         game.drop();game.advance(.1);assertEquals(1f,game.speedMultiplier(),0f)
-        settle(game);assertEquals(1.02f,game.speedMultiplier(),.001f)
+        settle(game);assertEquals(1.008f,game.speedMultiplier(),.001f)
+        for (mode in listOf(Difficulty.WOBBLY, Difficulty.CHAOS)) {
+            val faster = BalancePhysics(mode)
+            faster.drop()
+            settle(faster)
+            assertEquals(1.02f, faster.speedMultiplier(), .001f)
+        }
         val before=game.snapshot().incoming!!.x;game.advance(BalancePhysics.STEP)
         assertTrue(abs(before-game.snapshot().incoming!!.x)<.05f)
     }

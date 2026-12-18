@@ -13,6 +13,11 @@
         <meta-data android:name="firebase_analytics_collection_enabled" android:value="${analyticsCollectionEnabled}" />
         <meta-data android:name="firebase_analytics_adid_collection_enabled" android:value="false" />
         <meta-data android:name="google_analytics_automatic_screen_reporting_enabled" android:value="false" />
+        <provider android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.towers"
+            android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/tower_paths" />
+        </provider>
         <activity android:name=".DemoActivity" android:exported="false" android:theme="@style/Theme.Stack"
             android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden"
             android:windowSoftInputMode="adjustResize" />

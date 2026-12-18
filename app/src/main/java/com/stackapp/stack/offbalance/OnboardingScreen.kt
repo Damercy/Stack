@@ -71,10 +71,10 @@ import kotlin.math.*
                 repeat(3){i->Box(Modifier.weight(1f).height(4.dp).background(if(i<=step)palette.accent else palette.ink.copy(alpha=.2f)))}
             }
             Spacer(Modifier.height(18.dp))
-            val title=when(step){0->"LAND IT";1->"BALANCE";else->if(account.configured && !account.signedIn)"MAKE IT YOURS" else "YOU'RE IN"}
-            val hint=when(step){0->if(landComplete)"ONE DOWN. THAT'S THE FEELING." else "TAP ANYWHERE. WATCH IT LAND."
-                1->if(touch)"DRAG LEFT. THEN RIGHT." else "LOWER YOUR LEFT EDGE. THEN YOUR RIGHT."
-                else->if(account.demo)"SAMPLE ACCOUNT. READY WHEN YOU ARE." else if(account.signedIn)"SAVED WITH GOOGLE. READY WHEN YOU ARE." else if(account.configured)"SAVE YOUR RECORDS. TAKE ON YOUR FRIENDS." else "START WITH FIVE. SEE HOW HIGH YOU GO."}
+            val title=when(step){0->"LAND IT";1->"BALANCE";else->if(account.configured && !account.signedIn)"SAVE SCORES" else "READY"}
+            val hint=when(step){0->if(landComplete)"One layer" else "Tap to drop"
+                1->if(touch)"Drag the dial left and right" else "Tilt left, then right"
+                else->if(account.demo)"SAMPLE ACCOUNT. READY WHEN YOU ARE." else if(account.signedIn)"Signed in" else if(account.configured)"Your scores can follow you to another phone." else "Aim for five layers"}
             if(wide)Row(Modifier.weight(1f).fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                 Column(Modifier.weight(1f).padding(end=24.dp)){MovingPoster(title,size=110);Spacer(Modifier.height(16.dp));Utility(hint,size=12)}
                 if(step==2 && account.signedIn)Box(Modifier.weight(1f),contentAlignment=Alignment.Center){AccountIdentityCard(account,username)}
@@ -107,8 +107,8 @@ import kotlin.math.*
                         }
                         else -> {
                             if(account.signedIn && username==null)LinkRow("CHOOSE USERNAME",chooseUsername)
-                            Utility("FIRST TARGET / 5 LAYERS",Modifier.fillMaxWidth().padding(vertical=14.dp),align=TextAlign.Center,size=11)
-                            Action("LET'S STACK",Modifier.testTag("onboarding_finish"),onClick=complete)
+                            Utility("",Modifier.fillMaxWidth().padding(vertical=14.dp),align=TextAlign.Center,size=11)
+                            Action("DONE",Modifier.testTag("onboarding_finish"),onClick=complete)
                         }
                     }
                 }

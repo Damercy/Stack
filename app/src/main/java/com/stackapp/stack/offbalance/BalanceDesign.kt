@@ -225,12 +225,37 @@ val LocalBalanceShared=staticCompositionLocalOf<SharedTransitionScope?>{null}
                 front.indices.forEach{i->val a=front[i];val b=front[(i+1)%front.size]
                     if(b.x<a.x || b.y<a.y)polygon(listOf(a,a+depth,b+depth,b),if(b.x<a.x)Color(c.red*.9f+.1f,c.green*.9f+.1f,c.blue*.9f+.1f) else Color(c.red*.70f,c.green*.70f,c.blue*.70f))}
                 polygon(front,c)
+                if(p.kind==PieceKind.SLAB && p!==frame.beam){
+                    when(palette){
+                        BalanceSkin.PAPER.palette -> repeat(3){ row ->
+                            val py=y+h*(row-1)*.23f
+                            drawLine(Ink.copy(alpha=.11f),Offset(x-w*.40f,py),Offset(x+w*.4f,py),h*.015f)
+                        }
+                        BalanceSkin.MINT.palette -> drawLine(Color.White.copy(alpha=.45f),
+                            Offset(x-w*.46f,y-h*.36f),Offset(x+w*.46f,y-h*.36f),h*.07f)
+                        BalanceSkin.NIGHT.palette -> drawLine(Color.White.copy(alpha=.72f),
+                            Offset(x-w*.5f,y-h*.48f),Offset(x+w*.5f,y-h*.48f),h*.055f)
+                    }
+                }
                 if(p.kind==PieceKind.DISC){
                     drawLine(Ink.copy(alpha=.16f),Offset(x-w*.35f,y-h*.22f),Offset(x+w*.35f,y-h*.22f),1.dp.toPx())
                     drawLine(Ink.copy(alpha=.16f),Offset(x-w*.35f,y+h*.22f),Offset(x+w*.35f,y+h*.22f),1.dp.toPx())
                 }
             }
         }
+        if(frame.previousBest>0 && frame.score<=frame.previousBest){
+            val y=base.y-(.4f+frame.previousBest*.5f)*scale
+            if(y>0f && y<size.height){
+                val left = base.x-1.75f*scale
+                drawLine(Ink.copy(alpha=.45f),Offset(left,y),Offset(left+.45f*scale,y),2.dp.toPx())
+            }
+        }
         piece(frame.beam);frame.pieces.forEach(::piece);frame.incoming?.let(::piece)
+        if(abs(frame.strain.amount)>.55f)frame.pieces.getOrNull(frame.strain.layer)?.let { p ->
+            val sign=if(frame.strain.amount>0)1f else -1f
+            val edge=Offset(base.x+(p.x+sign*(p.width*.5f+.25f))*scale,base.y-p.y*scale)
+            val r=5.dp.toPx()
+            polygon(listOf(edge,edge+Offset(sign*r*1.5f,-r),edge+Offset(sign*r*1.5f,r)),Ink)
+        }
     }
 }
