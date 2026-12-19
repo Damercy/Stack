@@ -1,10 +1,6 @@
 # Stack
 
-**Tap, tilt, recover.**
-
-A stacking game with a movable base, geometric towers, and original electro music.
-Land the next block, catch the lean, and beat your record. Play with a small device
-tilt or a touch control. Built for phones and foldable screens.
+Land a block. Catch the lean. See how high you can go.
 
 <p>
   <a href="https://play.google.com/store/apps/details?id=com.stackapp.stack"><img src="media/google-play-badge.png" width="208" alt="Get it on Google Play" /></a>
@@ -13,34 +9,19 @@ tilt or a touch control. Built for phones and foldable screens.
 [Website](https://stack.dayaonweb.dev) · [Google Play](https://play.google.com/store/apps/details?id=com.stackapp.stack)
 
 <p align="center">
-  <img src="media/showcase/foldable.svg" width="800" alt="Stack gameplay on an unfolded device" />
-</p>
-
-<p align="center">
-  <img src="media/showcase/home.svg" width="230" alt="Stack home" />
-  <img src="media/showcase/play.svg" width="230" alt="Stack gameplay with a thumb-reachable balance control" />
-  <img src="media/showcase/music.svg" width="230" alt="Choose an original soundtrack" />
-</p>
-
-<p align="center">
-  <img src="media/showcase/onboarding.svg" width="230" alt="A playable first lesson" />
-  <img src="media/showcase/today.svg" width="230" alt="Daily records and competition" />
-  <img src="media/showcase/settings.svg" width="230" alt="Music, controls, and optional Google sign-in" />
+  <img src="media/screenshots/play-phone.png" width="230" alt="A 15-layer tower tipping to the right" />
+  <img src="media/screenshots/mixed-phone.png" width="230" alt="A wedge above a disc in the mixed trial" />
+  <img src="media/screenshots/night-phone.png" width="230" alt="A round in the optional Night theme" />
 </p>
 
 ## Play
 
-- Learn landing and balance through a short interactive first run, then save with Google or play as a guest.
-- Tap anywhere to land a block; drag the balance control or tilt your device to catch the lean.
-- Start with a forgiving slab tower; progress to mixed shapes and faster movement.
-- Keep separate records across three difficulties and four practice trials.
-- Start with Midnight Signal, an original dark analogue synth loop, or choose keys and arcade arrangements.
-- Search a friend's username, save them, and compare records.
-- Save an online profile with optional Google sign-in; guest play stays available.
-- Enable play and rival reminders when you want them.
+- Tap to drop. Tilt your phone or drag across the board to steady the tower.
+- Beat your best in Steady, Wobbly or Chaos. Try four short challenges, including a rolling disc and a recovery drill.
+- Share your tower or compare daily scores with friends. Sign-in and reminders are optional.
 
-Core play is free. Optional packs add cosmetic themes and extra music when
-available in the app.
+The game is free. The optional Style Pack pairs three themes with three original soundtracks.
+Try a round before buying. Styles leave the physics and scoring unchanged.
 
 ## Develop
 

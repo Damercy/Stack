@@ -1,6 +1,5 @@
 package com.stackapp.stack
 
-import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.content.Intent
@@ -31,8 +30,6 @@ class MainActivity : ComponentActivity() {
         if(intent.getBooleanExtra("open_rivals",false))boardRequest++
         enableEdgeToEdge()
         window.attributes=window.attributes.apply{preferredRefreshRate=60f}
-        @Suppress("DEPRECATION")
-        window.navigationBarColor = Color.rgb(243, 227, 107)
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = true

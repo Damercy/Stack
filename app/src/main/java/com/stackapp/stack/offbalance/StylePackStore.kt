@@ -60,7 +60,7 @@ private class PlayStylePack(context:Context):StylePackStore, PurchasesUpdatedLis
         com.google.firebase.appcheck.FirebaseAppCheck.getInstance().getAppCheckToken(false).await()
         return FirebaseFunctions.getInstance().getHttpsCallable(name).call(data).await().data as? Map<*,*> ?: error("Invalid store response")
     }
-    private fun grant(owned:Boolean){prefs.edit().putBoolean("verified",owned).apply();state.value=state.value.copy(owned=owned,pending=false,message=if(owned)"PACK UNLOCKED" else "")}
+    private fun grant(owned:Boolean){prefs.edit().putBoolean("verified",owned).apply();state.value=state.value.copy(owned=owned,pending=false,message=if(owned)"Style Pack unlocked" else "")}
     private suspend fun receipts():List<Purchase> = suspendCancellableCoroutine{continuation->
         billing.queryPurchasesAsync(QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.INAPP).build()){result,purchases->
             if(continuation.isActive){if(result.responseCode==BillingClient.BillingResponseCode.OK)continuation.resume(purchases) else continuation.cancel(java.io.IOException("Restore unavailable"))}
@@ -68,7 +68,7 @@ private class PlayStylePack(context:Context):StylePackStore, PurchasesUpdatedLis
     }
     private suspend fun verify(purchase:Purchase,source:String="restore"){
         if(config.product !in purchase.products)return
-        if(purchase.purchaseState==Purchase.PurchaseState.PENDING){state.value=state.value.copy(pending=true,message="PAYMENT PENDING");analytics.commerce("style_payment_pending",config.product);return}
+        if(purchase.purchaseState==Purchase.PurchaseState.PENDING){state.value=state.value.copy(pending=true,message="Payment pending");analytics.commerce("style_payment_pending",config.product);return}
         if(purchase.purchaseState!=Purchase.PurchaseState.PURCHASED)return
         val verified=call("verifyStylePack",mapOf("productId" to config.product,"token" to purchase.purchaseToken))
         check(verified["productId"]==config.product)
@@ -105,8 +105,8 @@ private class PlayStylePack(context:Context):StylePackStore, PurchasesUpdatedLis
                     state.value=state.value.copy(ready=detail!=null && price.isNotBlank(),price=price)
                 }
             }
-        }catch(error:CancellationException){if(error !is TimeoutCancellationException)throw error;state.value=state.value.copy(ready=false,message="STORE UNAVAILABLE. RETRY.")}
-        catch(_:Exception){state.value=state.value.copy(ready=false,message="STORE UNAVAILABLE. RETRY.")}
+        }catch(error:CancellationException){if(error !is TimeoutCancellationException)throw error;state.value=state.value.copy(ready=false,message="Can’t reach Google Play. Try again.")}
+        catch(_:Exception){state.value=state.value.copy(ready=false,message="Can’t reach Google Play. Try again.")}
     }
     override fun buy(activity:Activity,config:BalanceConfig){
         if(state.value.busy || state.value.owned || state.value.pending || !config.payments || !config.verificationReady)return
@@ -128,11 +128,11 @@ private class PlayStylePack(context:Context):StylePackStore, PurchasesUpdatedLis
         scope.launch {
             if(result.responseCode==BillingClient.BillingResponseCode.USER_CANCELED){state.value=state.value.copy(busy=false,message="");analytics.commerce("style_purchase_cancelled",config.product);return@launch}
             if(result.responseCode==BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED){restore();return@launch}
-            if(result.responseCode!=BillingClient.BillingResponseCode.OK){state.value=state.value.copy(busy=false,message="PURCHASE UNAVAILABLE. RETRY.");return@launch}
+            if(result.responseCode!=BillingClient.BillingResponseCode.OK){state.value=state.value.copy(busy=false,message="Purchase unavailable. Try again.");return@launch}
             state.value=state.value.copy(busy=true)
             try{withTimeout(20_000){lock.withLock{purchases.orEmpty().forEach{verify(it,"checkout")}}}}
-            catch(cancelled:CancellationException){if(cancelled !is TimeoutCancellationException)throw cancelled;state.value=state.value.copy(message="RESTORE TO RETRY VERIFICATION.")}
-            catch(_:Exception){state.value=state.value.copy(message="RESTORE TO RETRY VERIFICATION.");analytics.commerce("style_verification_failed",config.product)}
+            catch(cancelled:CancellationException){if(cancelled !is TimeoutCancellationException)throw cancelled;state.value=state.value.copy(message="Use Restore purchases to verify again.")}
+            catch(_:Exception){state.value=state.value.copy(message="Use Restore purchases to verify again.");analytics.commerce("style_verification_failed",config.product)}
             finally{state.value=state.value.copy(busy=false)}
         }
     }
@@ -141,11 +141,11 @@ private class PlayStylePack(context:Context):StylePackStore, PurchasesUpdatedLis
         try{
             check(available)
             withTimeout(20_000){lock.withLock{connected();receipts().forEach{verify(it)}}}
-            if(!state.value.owned && state.value.message.isBlank())state.value=state.value.copy(message="NO PURCHASES FOUND.")
+            if(!state.value.owned && state.value.message.isBlank())state.value=state.value.copy(message="No purchases found.")
             if(state.value.owned)analytics.commerce("style_restore_complete",config.product)
         }
-        catch(cancelled:CancellationException){if(cancelled !is TimeoutCancellationException)throw cancelled;state.value=state.value.copy(message="RESTORE UNAVAILABLE. RETRY.")}
-        catch(_:Exception){state.value=state.value.copy(message="RESTORE UNAVAILABLE. RETRY.")}
+        catch(cancelled:CancellationException){if(cancelled !is TimeoutCancellationException)throw cancelled;state.value=state.value.copy(message="RECan’t reach Google Play. Try again.")}
+        catch(_:Exception){state.value=state.value.copy(message="RECan’t reach Google Play. Try again.")}
         finally{state.value=state.value.copy(busy=false)}
     }}
     override fun close(){closed=true;scope.cancel();billing.endConnection()}

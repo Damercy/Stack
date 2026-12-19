@@ -33,7 +33,7 @@ class BalancePreferences(context: Context) {
         get()=runCatching { Difficulty.valueOf(prefs.getString("difficulty","STEADY")!!) }.getOrDefault(Difficulty.STEADY)
         set(v){prefs.edit().putString("difficulty",v.name).apply()}
     var music: Float
-        get()=prefs.getFloat("music",.7f)
+        get()=prefs.getFloat("music",.42f)
         set(v){prefs.edit().putFloat("music",v.coerceIn(0f,1f)).apply()}
     var effects: Float
         get()=prefs.getFloat("effects",.85f)

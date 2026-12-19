@@ -13,7 +13,13 @@ object BalanceAnalyticsTestSink {
 
 /** Aggregate product events; usernames, account IDs and receipts are excluded. */
 class BalanceAnalytics(context:Context,private val enabled:Boolean=true) {
-    private val analytics=if(enabled && BuildConfig.USE_FIREBASE && !BuildConfig.DEBUG && runCatching{FirebaseApp.getInstance()}.isSuccess)FirebaseAnalytics.getInstance(context) else null
+    private val testDevice = android.provider.Settings.System.getString(
+        context.contentResolver, "firebase.test.lab"
+    ) == "true"
+    private val analytics=if(!testDevice && enabled && BuildConfig.USE_FIREBASE && !BuildConfig.DEBUG && runCatching{FirebaseApp.getInstance()}.isSuccess)FirebaseAnalytics.getInstance(context) else null
+    fun runEvent(name:String, session:RunSession, score:Int) = log(name,session.fields(score))
+    fun finish(session:RunSession, reason:String, score:Int) =
+        log("tower_run_end",session.fields(score) + ("reason" to reason))
     private fun log(name:String,fields:Map<String,Any>){
         if(!enabled)return
         if(BuildConfig.DEBUG)BalanceAnalyticsTestSink.accept?.invoke(ProductEvent(name,fields))

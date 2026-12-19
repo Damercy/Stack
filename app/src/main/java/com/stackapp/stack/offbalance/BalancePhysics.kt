@@ -13,7 +13,7 @@ enum class Difficulty(val title: String, val label: String, val description: Str
 }
 enum class PieceKind { SLAB, DISC, WEDGE }
 data class PiecePose(val x: Float, val y: Float, val angle: Float, val width: Float, val height: Float, val kind: PieceKind, val color: Int)
-data class BalanceFrame(val pieces: List<PiecePose>, val beam: PiecePose, val incoming: PiecePose?, val score: Int, val lean: Float, val down: Boolean, val canDrop: Boolean, val recovered: Boolean, val holdSeconds: Float, val passes: Int = 0)
+data class BalanceFrame(val pieces: List<PiecePose>, val beam: PiecePose, val incoming: PiecePose?, val score: Int, val lean: Float, val down: Boolean, val canDrop: Boolean, val recovered: Boolean, val holdSeconds: Float, val passes: Int = 0, val strain: Strain = Strain(), val previousBest:Int = 0)
 
 /** One planar balance axis; all pieces have independent mass, friction and contacts. */
 class BalancePhysics(val difficulty: Difficulty, val tutorial: Boolean = false, val trial: Int = -1,

@@ -36,13 +36,26 @@ class BalanceAudio(context: Context) {
             }
         },Handler(Looper.getMainLooper())).build()
     private val sound=SoundPool.Builder().setMaxStreams(3).setAudioAttributes(attributes()).build()
-    private var effectReady=false
-    private val hit:Int
+    private val ready = mutableSetOf<Int>()
+    private val sounds: IntArray
     init {
-        sound.setOnLoadCompleteListener {_,_,status -> effectReady=status==0}
-        hit=sound.load(context,R.raw.stack_crystal,1)
+        sound.setOnLoadCompleteListener { _, id, status -> if(status==0)ready.add(id) }
+        sounds = listOf(R.raw.stack_crystal, R.raw.stack_felt, R.raw.stack_marimba,
+            R.raw.stack_kalimba, R.raw.stack_pizzicato, R.raw.stack_temple)
+            .map { sound.load(context,it,1) }.toIntArray()
     }
-    fun impact(level:Float) { if(effectReady && !closed && level>0f)sound.play(hit,level*.5f,level*.5f,1,0,1f) }
+    private fun effect(index:Int, gain:Float, pitch:Float) {
+        val id = sounds[index]
+        if(!closed && id in ready && gain>0f) {
+            val volume = gain * if(ducked) .22f else 1f
+            sound.play(id,volume,volume,1,0,pitch)
+        }
+    }
+    fun releasePiece(level:Float) = effect(4,level*.13f,1.35f)
+    fun land(level:Float,skin:BalanceSkin,layers:Int) =
+        effect(skin.ordinal,level*.45f,floatArrayOf(1f,1.122f,1.26f,1.498f,1.682f)[(layers-1).coerceAtLeast(0)%5])
+    fun fall(level:Float) = effect(5,level*.32f,.66f)
+    fun impact(level:Float) = land(level,BalanceSkin.GOLD,1)
     fun update(track:Int,level:Float,playing:Boolean) {
         if(closed)return
         volume=level.coerceIn(0f,1f);wanted=playing && volume>0f

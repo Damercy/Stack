@@ -37,7 +37,7 @@ class BalanceReminders(context:Context,private val active:Boolean=true) {
     suspend fun check(repository:CompetitionRepository=CompetitionFactory.create(),now:Long=System.currentTimeMillis(),hour:Int=java.time.LocalTime.now().hour):Boolean {
         val config=BalanceRemoteConfig.cached(context)
         if(!shouldRemind(ReminderContext(enabled,permitted(),now,prefs.getLong("played",0),prefs.getLong("sent",0),hour),config))return false
-        val local=BalancePreferences(context);var title="Your next tower";var message="Best: ${local.best(local.difficulty)}. Play again?"
+        val local=BalancePreferences(context);val best=local.best(local.difficulty);var title="Stack";var message="Your best is $best. Try for ${best+1}?"
         var alertKey:String?=null;var alertScore=0
         if(repository.available && config.friends && config.rivalReminders) {
             val own=repository.own();val rivals=repository.load(RivalStore(context).ids())
@@ -50,7 +50,7 @@ class BalanceReminders(context:Context,private val active:Boolean=true) {
         val manager=context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel("balance-play","Play reminders",NotificationManager.IMPORTANCE_DEFAULT))
         val open=context.packageManager.getLaunchIntentForPackage(context.packageName)!!
-            .putExtra("open_rivals",config.friends).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra("open_rivals",alertKey!=null).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val pending=PendingIntent.getActivity(context,72,open,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notification=Notification.Builder(context,"balance-play").setSmallIcon(R.drawable.ic_launcher_monochrome).setContentTitle(title).setContentText(message).setContentIntent(pending).setAutoCancel(true).build()
         if(!enabled || !permitted() || !BalanceRemoteConfig.cached(context).reminders)return false

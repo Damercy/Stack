@@ -60,7 +60,7 @@ data class BalanceReward(val id:Int,val label:String)
                 rotate(i*29f+p*180f,center){drawRoundRect(color,center-Offset(3.dp.toPx(),6.dp.toPx()),androidx.compose.ui.geometry.Size(6.dp.toPx(),12.dp.toPx()),androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))}
             }
         }
-        PosterFit(reward.label,Modifier.align(Alignment.Center).offset(y=(-80).dp).padding(horizontal=24.dp).graphicsLayer {
+        PosterFit(reward.label,Modifier.align(Alignment.TopEnd).padding(top=68.dp,end=20.dp).width(92.dp).graphicsLayer {
             alpha=sin(progress.value*PI.toFloat()).coerceAtLeast(0f);translationY=-24.dp.toPx()*progress.value
         },color=palette.ink)
     }

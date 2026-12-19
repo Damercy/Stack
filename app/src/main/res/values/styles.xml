@@ -11,7 +11,5 @@
         <item name="android:windowFullscreen">false</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowBackground">#F3E36B</item>
-        <item name="android:navigationBarColor">#F3E36B</item>
-        <item name="android:statusBarColor">#F3E36B</item>
     </style>
 </resources>

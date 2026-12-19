@@ -138,7 +138,13 @@ class OffBalanceJourneyTest {
         pointer(android.view.MotionEvent.ACTION_DOWN,b.centerX());pointer(android.view.MotionEvent.ACTION_MOVE,edge)
         try{clock(600)}finally{pointer(android.view.MotionEvent.ACTION_UP,edge)}
     }
-    private fun freshLesson(){scenario.close();context.getSharedPreferences("off_balance",Context.MODE_PRIVATE).edit().putBoolean("introduced",false).putInt("onboarding_step",0).putInt("onboarding_balance",0).commit();scenario=ActivityScenario.launch(MainActivity::class.java);requireText("LAND IT")}
+    private fun freshLesson(){
+        scenario.close()
+        context.getSharedPreferences("off_balance",Context.MODE_PRIVATE).edit()
+            .putBoolean("introduced",true).putInt("onboarding_step",0).putInt("onboarding_balance",0).commit()
+        scenario=ActivityScenario.launch(MainActivity::class.java)
+        settings();tap("HOW TO PLAY");requireText("LAND IT")
+    }
     private fun reviewAccess(onboarding:Boolean=false){
         assertFalse(device.hasObject(By.text("TRY DEMO")))
         clock(650)
@@ -164,7 +170,7 @@ class OffBalanceJourneyTest {
         events.clear()
         settings();tap("DEMO ACCOUNT");requireText("LOCAL DEMO ACCOUNT");requireText("Demo Player")
         device.pressBack();requireText("SETTINGS");tap("STYLE PACK");requireText("YOUR STYLE")
-        described("Theme ${BalanceSkin.NIGHT.title}").click();requireText("SELECTED")
+        described("Theme ${BalanceSkin.NIGHT.title}").click();requireText("Selected")
         tap("RESTORE PURCHASES");requireText("Demo access · no purchase made")
         device.pressBack();requireText("SETTINGS");tap("SOUNDTRACK ›");tap("AFTER HOURS")
         device.pressBack();requireText("SETTINGS");device.pressBack();requireText("PLAY")
@@ -184,7 +190,7 @@ class OffBalanceJourneyTest {
         freshLesson();reviewAccess(onboarding=true);requireText("LAND IT")
         tap("SKIP");settings();tap("HOW TO PLAY");requireText("LAND IT")
         described("Exit demo").click();requireText("LAND IT")
-        assertFalse(BalancePreferences(context).introduced)
+        assertTrue(BalancePreferences(context).introduced)
         reviewAccess(onboarding=true);requireText("LAND IT");requireText("DEMO · SAMPLE DATA")
         described("Exit demo").click();requireText("LAND IT")
     }
@@ -220,7 +226,7 @@ class OffBalanceJourneyTest {
         assertTrue(ownership.getBoolean("owned",false));assertTrue(RoomTapStore(context).load().displayName.isNullOrBlank())
         prefs.record(Difficulty.STEADY,8)
         assertFalse(PublicLaunchReset.prepare(context));assertEquals(8,prefs.best(Difficulty.STEADY))
-        scenario=ActivityScenario.launch(MainActivity::class.java);requireText("LAND IT")
+        scenario=ActivityScenario.launch(MainActivity::class.java);resource("game_scene")
     }
     @Test fun stackBrandFollowsNavigationAndContainsNoOldCornerBrand(){
         assertEquals("STACK",resource("brand_mark").text)
@@ -267,7 +273,7 @@ class OffBalanceJourneyTest {
         holdBalance(true);holdBalance(false);tap("NEXT");resource("google_identity");requireText("Demo Player")
         device.pressBack();requireText("BALANCE");assertFalse(device.hasObject(By.res("google_identity")))
         tap("NEXT");resource("google_identity");scenario.recreate();resource("google_identity")
-        described("Skip lesson").click();requireText("PLAY");assertFalse(device.hasObject(By.res("google_identity")))
+        described("Skip lesson").click();requireText("SETTINGS");device.pressBack();requireText("PLAY");assertFalse(device.hasObject(By.res("google_identity")))
         settings();tap("GOOGLE ACCOUNT");resource("google_identity");assertFalse(device.hasObject(By.text("DONE")))
         device.pressBack();requireText("SETTINGS");assertFalse(device.hasObject(By.res("google_identity")))
     }
@@ -288,7 +294,8 @@ class OffBalanceJourneyTest {
         tap("TODAY");resource("daily_rank_1");requireText("@first");requireText("@second");requireText("@third")
         assertFalse(device.hasObject(By.text("@fourth")));assertFalse(device.hasObject(By.text("@old_day")))
         assertTrue(requireText("@first").visibleBounds.top<requireText("@second").visibleBounds.top)
-        described("Leaderboard WOBBLY").click();requireText("First tower takes the lead.")
+        described("Leaderboard WOBBLY").click();requireText("No scores yet today.")
+        assertEquals(Difficulty.STEADY,BalancePreferences(context).difficulty)
         server.offline=true;described("Leaderboard STEADY").click();requireText("Couldn\u2019t load today\u2019s leaders.")
         server.offline=false;tap("RETRY");requireText("@first")
     }
@@ -308,10 +315,10 @@ class OffBalanceJourneyTest {
     @Test fun paidMusicPreviewExpiresAndCannotBecomeTheGameplayTrack(){
         flags(mapOf("style_pack_discovery_enabled" to true))
         settings();tap("SOUNDTRACK \u203a");tap("AFTER HOURS");music("playing")
-        requireText("15 SECOND PREVIEW · STYLE PACK");requireText("KEEP THIS GROOVE")
+        requireText("15-second preview");requireText("Style Pack")
         clock(16_000);music("paused")
         assertEquals(0,BalancePreferences(context).track);assertFalse(pack.state.value.owned)
-        tap("KEEP THIS GROOVE");requireText("YOUR STYLE");music("paused")
+        tap("Style Pack");requireText("YOUR STYLE");music("paused")
         device.pressBack();requireText("MUSIC");music("paused")
         device.pressBack();requireText("SETTINGS");device.pressBack();play();drop();waitScore(1);music("playing")
         assertEquals(0,BalancePreferences(context).track);assertFalse(pack.state.value.owned)
@@ -332,9 +339,9 @@ class OffBalanceJourneyTest {
     }
     @Test fun pauseFreezesScoreAndMusicThenResumeContinues(){play();drop();waitScore(1);pause();val before=score();clock(1800);assertEquals(before,score());tap("RESUME");music("playing");assertEquals(before,score())}
     @Test fun backgroundingPausesWithoutLongCatchUp(){play();drop();waitScore(1);device.pressHome();clock(1400);context.startActivity(context.packageManager.getLaunchIntentForPackage(context.packageName)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));requireText("RESUME");music("paused");assertEquals(1,score());tap("RESUME");music("playing")}
-    @Test fun resetFromPauseStartsAFreshSilentRun(){play();drop();waitScore(1);pause();tap("RESET LEVEL");waitScore(0);music("paused");drop();waitScore(1);music("playing")}
+    @Test fun resetFromPauseStartsAFreshSilentRun(){play();drop();waitScore(1);pause();tap("RESTART");waitScore(0);music("paused");drop();waitScore(1);music("playing")}
     @Test fun backDuringPlayPausesAndBackAgainResumes(){play();drop();waitScore(1);device.pressBack();requireText("RESUME");music("paused");device.pressBack();music("playing");assertEquals(1,score())}
-    @Test fun endingARunReturnsHomeWithoutPurchaseInterruptions(){play();drop();waitScore(1);pause();tap("END RUN");requireText("PLAY");assertFalse(device.hasObject(By.textContains("BUY")));assertFalse(device.hasObject(By.textContains("SUBSCRIBE")));music("paused")}
+    @Test fun endingARunOffersRetryWithoutPurchaseInterruptions(){play();drop();waitScore(1);pause();tap("END RUN");requireText("PLAY AGAIN");assertFalse(device.hasObject(By.textContains("BUY")));assertFalse(device.hasObject(By.textContains("SUBSCRIBE")));music("paused")}
     @Test fun tiltCanToppleTheTowerAndGameOverCannotKeepScoring(){
         android.util.Log.i("BalanceJourney","changing difficulty")
         scenario.close();context.getSharedPreferences("off_balance",Context.MODE_PRIVATE).edit().putString("difficulty","CHAOS").commit();scenario=ActivityScenario.launch(MainActivity::class.java)
@@ -348,7 +355,7 @@ class OffBalanceJourneyTest {
         android.util.Log.i("BalanceJourney","released gauge")
         requireText("PLAY AGAIN");val final=score();clock(1700);assertEquals(final,score());drop();clock(500);assertEquals(final,score());tap("PLAY AGAIN");waitScore(0)
     }
-    @Test fun musicSurvivesAnEntireLoopAndAnotherLoop(){play();drop();waitScore(1);music("playing");clock(22_000);music("playing");assertTrue(context.getSystemService(AudioManager::class.java).isMusicActive);assertEquals(1,score())}
+    @Test fun musicSurvivesAnEntireLoopAndAnotherLoop(){play();drop();waitScore(1);music("playing");clock(82_000);music("playing");assertTrue(context.getSystemService(AudioManager::class.java).isMusicActive);assertEquals(1,score())}
     @Test fun transientAudioFocusLossResumesAfterInterruption(){
         play();drop();waitScore(1);music("playing")
         val manager=context.getSystemService(AudioManager::class.java)
@@ -384,23 +391,43 @@ class OffBalanceJourneyTest {
     }
     @Test fun rapidSearchChangesNeverShowOldResults(){friends();val field=resource("username_search");field.text="rival";field.text="absent";requireText("No players found.");assertFalse(device.hasObject(By.text("@rival_one")))}
     @Test fun missingServerDoesNotShowInventedScores(){server.offline=true;friends();requireText("Couldn’t connect. Try again.");assertFalse(device.hasObject(By.text("@rival_one")));assertFalse(device.hasObject(By.text("12")))}
-    @Test fun freshInstallTeachesLandingAndBalanceThenStartsAnUngatedRun(){
-        freshLesson();assertFalse(device.hasObject(By.text("CONTINUE WITH GOOGLE")));assertFalse(device.hasObject(By.textStartsWith("UNLOCK")))
-        described("Drop practice block").click();tap("NEXT");requireText("BALANCE");holdBalance(true);requireText("✓ LEFT");holdBalance(false);requireText("RIGHT ✓");tap("NEXT");requireText("YOU'RE IN");tap("LET'S STACK")
-        drop();waitScore(1);pause();tap("END RUN");requireText("PLAY")
-        assertTrue(context.getSharedPreferences("off_balance",Context.MODE_PRIVATE).getBoolean("introduced",false))
-        assertEquals(1,events.count{it.name=="tutorial_complete"});assertEquals(2,events.count{it.name=="tutorial_step_complete"});assertEquals(1,events.count{it.name=="tower_run_start"});assertEquals(1,events.count{it.name=="tower_run_end"})
-        assertTrue(events.all{event->event.fields.keys.none{it in setOf("username","email","token","uid")}})
+    @Test fun firstDropCountsAndRetryWaitsForInput(){
+        scenario.close()
+        BalancePreferences(context).introduced=false
+        events.clear()
+        scenario=ActivityScenario.launch(MainActivity::class.java)
+        val field=resource("game_scene").visibleBounds
+        assertFalse(device.hasObject(By.text("CONTINUE WITH GOOGLE")))
+        device.swipe(field.centerX(),field.centerY(),field.left+16,field.centerY(),36)
+        clock(600)
+        assertEquals(0,score())
+        drop();waitScore(1);pause();tap("END RUN");tap("PLAY AGAIN");waitScore(0)
+        assertEquals(1,events.count { it.name=="retry_tapped" })
+        assertEquals(1,events.count { it.name=="tower_run_start" })
+        drop();waitScore(1)
+        assertEquals(listOf(1,2),events.filter{it.name=="tower_run_start"}.map{it.fields["run_number"]})
+        assertEquals(1,events.count{it.name=="tower_run_end" && it.fields["reason"]=="exit"})
+        assertTrue(BalancePreferences(context).introduced)
+    }
+
+    @Test fun temporaryStyleDoesNotGrantOwnership(){
+        flags(mapOf("style_pack_discovery_enabled" to true))
+        settings();tap("STYLE PACK");tap("Try a round")
+        drop();waitScore(1);pause();tap("END RUN");tap("PLAY AGAIN");waitScore(0)
+        drop();waitScore(1)
+        assertEquals(listOf(1,0),events.filter{it.name=="tower_run_start"}.map{it.fields["style_preview"]})
+        assertEquals(BalanceSkin.GOLD,BalancePreferences(context).skin)
+        assertFalse(pack.state.value.owned)
     }
     @Test fun interruptedPracticeCanRestartAndResumePersistedBalanceProgress(){
         freshLesson();described("Drop practice block").click();scenario.recreate();requireText("LAND IT")
         if(!device.hasObject(By.text("NEXT")))described("Drop practice block").click()
-        tap("NEXT");requireText("BALANCE");holdBalance(true);requireText("✓ LEFT");scenario.recreate();requireText("BALANCE");requireText("✓ LEFT");holdBalance(false);tap("NEXT");requireText("YOU'RE IN")
-        device.pressBack();requireText("BALANCE");requireText("RIGHT ✓");tap("NEXT");tap("LET'S STACK");waitScore(0)
+        tap("NEXT");requireText("BALANCE");holdBalance(true);requireText("✓ LEFT");scenario.recreate();requireText("BALANCE");requireText("✓ LEFT");holdBalance(false);tap("NEXT");requireText("READY")
+        device.pressBack();requireText("BALANCE");requireText("RIGHT ✓");tap("NEXT");tap("DONE");requireText("SETTINGS");device.pressBack();play();waitScore(0)
     }
     @Test fun backgroundingALessonStopsAudioAndSkipStaysDismissed(){
         freshLesson();described("Drop practice block").click();device.pressHome();clock(1200);assertFalse(context.getSystemService(AudioManager::class.java).isMusicActive)
-        context.startActivity(context.packageManager.getLaunchIntentForPackage(context.packageName)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));requireText("LAND IT");described("Skip lesson").click();requireText("PLAY");scenario.recreate();requireText("PLAY");assertFalse(device.hasObject(By.text("LAND IT")));assertEquals(1,events.count{it.name=="tutorial_skip"})
+        context.startActivity(context.packageManager.getLaunchIntentForPackage(context.packageName)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));requireText("LAND IT");described("Skip lesson").click();requireText("SETTINGS");device.pressBack();requireText("PLAY");scenario.recreate();requireText("PLAY");assertFalse(device.hasObject(By.text("LAND IT")));assertEquals(1,events.count{it.name=="tutorial_skip"})
     }
     private fun lessonToAccount(){
         flags(mapOf("google_sign_in_enabled" to true));freshLesson()
@@ -409,13 +436,13 @@ class OffBalanceJourneyTest {
     @Test fun onboardingGoogleCancellationAndFailureHaveAGuestExit(){
         lessonToAccount();account.result="cancel";tap("CONTINUE WITH GOOGLE");requireText("PLAY AS GUEST")
         account.result="fail";tap("CONTINUE WITH GOOGLE");requireText("Couldn’t sign in. Try again.")
-        tap("PLAY AS GUEST");waitScore(0);drop();waitScore(1)
+        tap("PLAY AS GUEST");requireText("SETTINGS");device.pressBack();play();waitScore(0);drop();waitScore(1)
         assertEquals(1,events.count{it.name=="tutorial_complete"})
     }
     @Test fun onboardingGoogleSuccessStaysVisibleAcrossRecreationThenPlays(){
-        lessonToAccount();tap("CONTINUE WITH GOOGLE");requireText("SAVED WITH GOOGLE. READY WHEN YOU ARE.")
-        scenario.recreate();requireText("LET'S STACK");assertTrue(account.state.value.signedIn)
-        tap("LET'S STACK");waitScore(0);drop();waitScore(1)
+        lessonToAccount();tap("CONTINUE WITH GOOGLE");requireText("Signed in")
+        scenario.recreate();requireText("DONE");assertTrue(account.state.value.signedIn)
+        tap("DONE");requireText("SETTINGS");device.pressBack();play();waitScore(0);drop();waitScore(1)
     }
     @Test fun tappingTheHeadlineDropsAndPauseAndBalanceDragsDoNot(){
         play();val surface=resource("game_surface").visibleBounds
@@ -493,20 +520,20 @@ class OffBalanceJourneyTest {
         scenario=ActivityScenario.launch(MainActivity::class.java);requireText("PLAY")
     }
     @Test fun previewMusicLoopsAndLeavingStopsIt(){
-        settings();tap("SOUNDTRACK ›");tap("SIDE B");music("playing");clock(22_000);music("playing")
+        settings();tap("SOUNDTRACK ›");tap("SIDE B");music("playing");clock(82_000);music("playing")
         assertTrue(context.getSystemService(AudioManager::class.java).isMusicActive);device.pressBack();music("paused")
     }
     @Test fun remoteDiscoveryDoesNotPermitPaymentWithoutServerReadiness(){
         pack.state.value=StylePackState(ready=true,price="₹99")
         flags(mapOf("style_pack_discovery_enabled" to true,"payments_enabled" to true,"payment_verification_ready" to false))
-        settings();tap("STYLE PACK");requireText("PACK COMING SOON")
-        assertFalse(device.hasObject(By.textStartsWith("UNLOCK")))
+        settings();tap("STYLE PACK");requireText("Buying is unavailable right now.")
+        assertFalse(device.hasObject(By.textStartsWith("Buy once")))
         described("Theme MINT").click();assertEquals(BalanceSkin.GOLD,BalancePreferences(context).skin)
     }
     @Test fun pendingPaymentNeverUnlocksAndRestoreCanUnlockTheBundledPack(){
         pack.state.value=StylePackState(ready=true,price="₹99")
         flags(mapOf("style_pack_discovery_enabled" to true,"payments_enabled" to true,"payment_verification_ready" to true))
-        settings();tap("STYLE PACK");tap("UNLOCK ₹99");requireText("PAYMENT PENDING")
+        settings();tap("STYLE PACK");tap("Buy once · ₹99");requireText("PAYMENT PENDING")
         described("Theme MINT").click();assertEquals(BalanceSkin.GOLD,BalancePreferences(context).skin)
         pack.receiptVerified=true;tap("RESTORE PURCHASES");requireText("PACK UNLOCKED")
         described("Theme MINT").click();assertEquals(BalanceSkin.MINT,BalancePreferences(context).skin)
@@ -516,7 +543,7 @@ class OffBalanceJourneyTest {
         pack.state.value=StylePackState(owned=true)
         flags(emptyMap());settings();tap("STYLE PACK");described("Theme NIGHT").click()
         assertEquals(BalanceSkin.NIGHT,BalancePreferences(context).skin);device.pressBack();tap("SOUNDTRACK ›");tap("LAST LIGHT");music("playing")
-        assertFalse(device.hasObject(By.textStartsWith("UNLOCK")))
+        assertFalse(device.hasObject(By.textStartsWith("Buy once")))
     }
     @Test fun remoteSwitchesCanHideTrialsAndFriendsWithoutBlockingPlay(){
         flags(mapOf("trials_enabled" to false,"friends_enabled" to false,"reminders_enabled" to false))
